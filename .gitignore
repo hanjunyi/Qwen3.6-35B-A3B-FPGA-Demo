@@ -1,0 +1,16 @@
+# Created by hanjunyi
+# Deployment assets remain local and are transferred separately from Git.
+/assets/
+/packed/
+/archive/
+/build/
+/runs/
+/evidence/
+__pycache__/
+*.py[cod]
+*.so
+*.log
+*.pid
+.env
+.env.*
+.claude/settings.local.json

@@ -1,0 +1,1349 @@
+{
+  "created_by": "hanjunyi",
+  "schema": "qwen36-dlavm-backend-v1",
+  "scheme": "A",
+  "config": {
+    "attention_bias": false,
+    "attention_dropout": 0.0,
+    "attn_output_gate": true,
+    "bos_token_id": 248044,
+    "dtype": "bfloat16",
+    "eos_token_id": 248044,
+    "full_attention_interval": 4,
+    "head_dim": 256,
+    "hidden_act": "silu",
+    "hidden_size": 2048,
+    "initializer_range": 0.02,
+    "layer_types": [
+      "linear_attention",
+      "linear_attention",
+      "linear_attention",
+      "full_attention",
+      "linear_attention",
+      "linear_attention",
+      "linear_attention",
+      "full_attention",
+      "linear_attention",
+      "linear_attention",
+      "linear_attention",
+      "full_attention",
+      "linear_attention",
+      "linear_attention",
+      "linear_attention",
+      "full_attention",
+      "linear_attention",
+      "linear_attention",
+      "linear_attention",
+      "full_attention",
+      "linear_attention",
+      "linear_attention",
+      "linear_attention",
+      "full_attention",
+      "linear_attention",
+      "linear_attention",
+      "linear_attention",
+      "full_attention",
+      "linear_attention",
+      "linear_attention",
+      "linear_attention",
+      "full_attention",
+      "linear_attention",
+      "linear_attention",
+      "linear_attention",
+      "full_attention",
+      "linear_attention",
+      "linear_attention",
+      "linear_attention",
+      "full_attention"
+    ],
+    "linear_conv_kernel_dim": 4,
+    "linear_key_head_dim": 128,
+    "linear_num_key_heads": 16,
+    "linear_num_value_heads": 32,
+    "linear_value_head_dim": 128,
+    "mamba_ssm_dtype": "float32",
+    "max_position_embeddings": 262144,
+    "model_type": "qwen3_5_moe_text",
+    "moe_intermediate_size": 512,
+    "mtp_num_hidden_layers": 1,
+    "mtp_use_dedicated_embeddings": false,
+    "num_attention_heads": 16,
+    "num_experts": 256,
+    "num_experts_per_tok": 8,
+    "num_hidden_layers": 40,
+    "num_key_value_heads": 2,
+    "output_router_logits": false,
+    "pad_token_id": null,
+    "partial_rotary_factor": 0.25,
+    "rms_norm_eps": 1e-06,
+    "rope_parameters": {
+      "mrope_interleaved": true,
+      "mrope_section": [
+        11,
+        11,
+        10
+      ],
+      "partial_rotary_factor": 0.25,
+      "rope_theta": 10000000,
+      "rope_type": "default"
+    },
+    "router_aux_loss_coef": 0.001,
+    "shared_expert_intermediate_size": 512,
+    "tie_word_embeddings": false,
+    "use_cache": true,
+    "vocab_size": 248320
+  },
+  "pipeline": "adr graph -> transform.infer_type -> backend.build -> get_source",
+  "ports": 32,
+  "port_stride": 268435456,
+  "subgraphs": [
+    {
+      "name": "qwen36_gdn_projection",
+      "header": "qwen36_gdn_projection.h",
+      "sha256": "1fc4ea1e792f239a6e78030d2fab4e5fe7d7e4685ee8fff689c20ec943998ddf",
+      "inputs": [
+        {
+          "name": "input",
+          "symbol": "runtime0",
+          "offset": 0,
+          "shape": [
+            1,
+            1,
+            2048
+          ],
+          "address": 234881024,
+          "bytes_per_port": 128
+        }
+      ],
+      "outputs": [
+        {
+          "name": "qkv",
+          "symbol": "runtime1",
+          "offset": 0,
+          "shape": [
+            1,
+            1,
+            8192
+          ],
+          "address": 234881152,
+          "bytes_per_port": 512
+        },
+        {
+          "name": "z",
+          "symbol": "runtime2",
+          "offset": 0,
+          "shape": [
+            1,
+            1,
+            4096
+          ],
+          "address": 234881664,
+          "bytes_per_port": 256
+        },
+        {
+          "name": "a",
+          "symbol": "runtime3",
+          "offset": 0,
+          "shape": [
+            1,
+            1,
+            32
+          ],
+          "address": 234881920,
+          "bytes_per_port": 32
+        },
+        {
+          "name": "b",
+          "symbol": "runtime4",
+          "offset": 0,
+          "shape": [
+            1,
+            1,
+            32
+          ],
+          "address": 234881952,
+          "bytes_per_port": 32
+        }
+      ],
+      "parameters": [
+        {
+          "name": "qkv_weight",
+          "symbol": "hbm0",
+          "offset": 0,
+          "shape": [
+            8192,
+            2048
+          ],
+          "address": 0,
+          "bytes_per_port": 270336
+        },
+        {
+          "name": "qkv_bn",
+          "symbol": "hbm1",
+          "offset": 0,
+          "shape": [
+            16384
+          ],
+          "address": 270336,
+          "bytes_per_port": 1024
+        },
+        {
+          "name": "z_weight",
+          "symbol": "hbm2",
+          "offset": 0,
+          "shape": [
+            4096,
+            2048
+          ],
+          "address": 271360,
+          "bytes_per_port": 135168
+        },
+        {
+          "name": "z_bn",
+          "symbol": "hbm3",
+          "offset": 0,
+          "shape": [
+            8192
+          ],
+          "address": 406528,
+          "bytes_per_port": 512
+        },
+        {
+          "name": "a_weight",
+          "symbol": "hbm4",
+          "offset": 0,
+          "shape": [
+            32,
+            2048
+          ],
+          "address": 407040,
+          "bytes_per_port": 1056
+        },
+        {
+          "name": "a_bn",
+          "symbol": "hbm5",
+          "offset": 0,
+          "shape": [
+            64
+          ],
+          "address": 408096,
+          "bytes_per_port": 64
+        },
+        {
+          "name": "b_weight",
+          "symbol": "hbm6",
+          "offset": 0,
+          "shape": [
+            32,
+            2048
+          ],
+          "address": 408160,
+          "bytes_per_port": 1056
+        },
+        {
+          "name": "b_bn",
+          "symbol": "hbm7",
+          "offset": 0,
+          "shape": [
+            64
+          ],
+          "address": 409216,
+          "bytes_per_port": 64
+        }
+      ],
+      "storage": {
+        "runtime0": {
+          "address": 234881024,
+          "bytes_per_port": 128
+        },
+        "runtime1": {
+          "address": 234881152,
+          "bytes_per_port": 512
+        },
+        "runtime2": {
+          "address": 234881664,
+          "bytes_per_port": 256
+        },
+        "runtime3": {
+          "address": 234881920,
+          "bytes_per_port": 32
+        },
+        "runtime4": {
+          "address": 234881952,
+          "bytes_per_port": 32
+        },
+        "hbm0": {
+          "address": 0,
+          "bytes_per_port": 270336
+        },
+        "hbm1": {
+          "address": 270336,
+          "bytes_per_port": 1024
+        },
+        "hbm2": {
+          "address": 271360,
+          "bytes_per_port": 135168
+        },
+        "hbm3": {
+          "address": 406528,
+          "bytes_per_port": 512
+        },
+        "hbm4": {
+          "address": 407040,
+          "bytes_per_port": 1056
+        },
+        "hbm5": {
+          "address": 408096,
+          "bytes_per_port": 64
+        },
+        "hbm6": {
+          "address": 408160,
+          "bytes_per_port": 1056
+        },
+        "hbm7": {
+          "address": 409216,
+          "bytes_per_port": 64
+        }
+      }
+    },
+    {
+      "name": "qwen36_full_attention_projection",
+      "header": "qwen36_full_attention_projection.h",
+      "sha256": "fa0b29fea012fc1aa3bd85902c4654bdcae63e56cd5c1f87ea07db5d162d0d56",
+      "inputs": [
+        {
+          "name": "input",
+          "symbol": "runtime0",
+          "offset": 0,
+          "shape": [
+            1,
+            1,
+            2048
+          ],
+          "address": 234881024,
+          "bytes_per_port": 128
+        }
+      ],
+      "outputs": [
+        {
+          "name": "q",
+          "symbol": "runtime1",
+          "offset": 0,
+          "shape": [
+            1,
+            1,
+            8192
+          ],
+          "address": 234881152,
+          "bytes_per_port": 512
+        },
+        {
+          "name": "k",
+          "symbol": "runtime2",
+          "offset": 0,
+          "shape": [
+            1,
+            1,
+            512
+          ],
+          "address": 234881664,
+          "bytes_per_port": 32
+        },
+        {
+          "name": "v",
+          "symbol": "runtime3",
+          "offset": 0,
+          "shape": [
+            1,
+            1,
+            512
+          ],
+          "address": 234881696,
+          "bytes_per_port": 32
+        }
+      ],
+      "parameters": [
+        {
+          "name": "q_weight",
+          "symbol": "hbm0",
+          "offset": 0,
+          "shape": [
+            8192,
+            2048
+          ],
+          "address": 0,
+          "bytes_per_port": 270336
+        },
+        {
+          "name": "q_bn",
+          "symbol": "hbm1",
+          "offset": 0,
+          "shape": [
+            16384
+          ],
+          "address": 270336,
+          "bytes_per_port": 1024
+        },
+        {
+          "name": "k_weight",
+          "symbol": "hbm2",
+          "offset": 0,
+          "shape": [
+            512,
+            2048
+          ],
+          "address": 271360,
+          "bytes_per_port": 16896
+        },
+        {
+          "name": "k_bn",
+          "symbol": "hbm3",
+          "offset": 0,
+          "shape": [
+            1024
+          ],
+          "address": 288256,
+          "bytes_per_port": 64
+        },
+        {
+          "name": "v_weight",
+          "symbol": "hbm4",
+          "offset": 0,
+          "shape": [
+            512,
+            2048
+          ],
+          "address": 288320,
+          "bytes_per_port": 16896
+        },
+        {
+          "name": "v_bn",
+          "symbol": "hbm5",
+          "offset": 0,
+          "shape": [
+            1024
+          ],
+          "address": 305216,
+          "bytes_per_port": 64
+        }
+      ],
+      "storage": {
+        "runtime0": {
+          "address": 234881024,
+          "bytes_per_port": 128
+        },
+        "runtime1": {
+          "address": 234881152,
+          "bytes_per_port": 512
+        },
+        "runtime2": {
+          "address": 234881664,
+          "bytes_per_port": 32
+        },
+        "runtime3": {
+          "address": 234881696,
+          "bytes_per_port": 32
+        },
+        "hbm0": {
+          "address": 0,
+          "bytes_per_port": 270336
+        },
+        "hbm1": {
+          "address": 270336,
+          "bytes_per_port": 1024
+        },
+        "hbm2": {
+          "address": 271360,
+          "bytes_per_port": 16896
+        },
+        "hbm3": {
+          "address": 288256,
+          "bytes_per_port": 64
+        },
+        "hbm4": {
+          "address": 288320,
+          "bytes_per_port": 16896
+        },
+        "hbm5": {
+          "address": 305216,
+          "bytes_per_port": 64
+        }
+      }
+    },
+    {
+      "name": "qwen36_moe_gate_up",
+      "header": "qwen36_moe_gate_up.h",
+      "sha256": "e7d6b263597e4ccd34a3049ad54c2ad193404a78135035cb5cc69d6b6e205a46",
+      "inputs": [
+        {
+          "name": "input",
+          "symbol": "runtime0",
+          "offset": 0,
+          "shape": [
+            1,
+            1,
+            2048
+          ],
+          "address": 234881024,
+          "bytes_per_port": 128
+        }
+      ],
+      "outputs": [
+        {
+          "name": "gate",
+          "symbol": "runtime1",
+          "offset": 0,
+          "shape": [
+            1,
+            1,
+            512
+          ],
+          "address": 234881152,
+          "bytes_per_port": 32
+        },
+        {
+          "name": "up",
+          "symbol": "runtime2",
+          "offset": 0,
+          "shape": [
+            1,
+            1,
+            512
+          ],
+          "address": 234881184,
+          "bytes_per_port": 32
+        }
+      ],
+      "parameters": [
+        {
+          "name": "gate_weight",
+          "symbol": "hbm0",
+          "offset": 0,
+          "shape": [
+            512,
+            2048
+          ],
+          "address": 0,
+          "bytes_per_port": 16896
+        },
+        {
+          "name": "gate_bn",
+          "symbol": "hbm1",
+          "offset": 0,
+          "shape": [
+            1024
+          ],
+          "address": 16896,
+          "bytes_per_port": 64
+        },
+        {
+          "name": "up_weight",
+          "symbol": "hbm2",
+          "offset": 0,
+          "shape": [
+            512,
+            2048
+          ],
+          "address": 16960,
+          "bytes_per_port": 16896
+        },
+        {
+          "name": "up_bn",
+          "symbol": "hbm3",
+          "offset": 0,
+          "shape": [
+            1024
+          ],
+          "address": 33856,
+          "bytes_per_port": 64
+        }
+      ],
+      "storage": {
+        "runtime0": {
+          "address": 234881024,
+          "bytes_per_port": 128
+        },
+        "runtime1": {
+          "address": 234881152,
+          "bytes_per_port": 32
+        },
+        "runtime2": {
+          "address": 234881184,
+          "bytes_per_port": 32
+        },
+        "hbm0": {
+          "address": 0,
+          "bytes_per_port": 16896
+        },
+        "hbm1": {
+          "address": 16896,
+          "bytes_per_port": 64
+        },
+        "hbm2": {
+          "address": 16960,
+          "bytes_per_port": 16896
+        },
+        "hbm3": {
+          "address": 33856,
+          "bytes_per_port": 64
+        }
+      }
+    },
+    {
+      "name": "qwen36_linear_128_512",
+      "header": "qwen36_linear_128_512.h",
+      "sha256": "9f4e6b91f9c74323546e24b3791be1df7b9595cc5fe6a1d05a320c083955938e",
+      "inputs": [
+        {
+          "name": "input",
+          "symbol": "runtime0",
+          "offset": 0,
+          "shape": [
+            1,
+            1,
+            128
+          ],
+          "address": 234881024,
+          "bytes_per_port": 32
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output",
+          "symbol": "runtime1",
+          "offset": 0,
+          "shape": [
+            1,
+            1,
+            512
+          ],
+          "address": 234881056,
+          "bytes_per_port": 32
+        }
+      ],
+      "parameters": [
+        {
+          "name": "linear_weight",
+          "symbol": "hbm0",
+          "offset": 0,
+          "shape": [
+            512,
+            128
+          ],
+          "address": 0,
+          "bytes_per_port": 1536
+        },
+        {
+          "name": "linear_bn",
+          "symbol": "hbm1",
+          "offset": 0,
+          "shape": [
+            1024
+          ],
+          "address": 1536,
+          "bytes_per_port": 64
+        }
+      ],
+      "storage": {
+        "runtime0": {
+          "address": 234881024,
+          "bytes_per_port": 32
+        },
+        "runtime1": {
+          "address": 234881056,
+          "bytes_per_port": 32
+        },
+        "hbm0": {
+          "address": 0,
+          "bytes_per_port": 1536
+        },
+        "hbm1": {
+          "address": 1536,
+          "bytes_per_port": 64
+        }
+      }
+    },
+    {
+      "name": "qwen36_linear_512_512",
+      "header": "qwen36_linear_512_512.h",
+      "sha256": "497ab811b396d8b282d7628d5ed7581eb3f55affa0463164dbcde3380a11109d",
+      "inputs": [
+        {
+          "name": "input",
+          "symbol": "runtime0",
+          "offset": 0,
+          "shape": [
+            1,
+            1,
+            512
+          ],
+          "address": 234881024,
+          "bytes_per_port": 32
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output",
+          "symbol": "runtime1",
+          "offset": 0,
+          "shape": [
+            1,
+            1,
+            512
+          ],
+          "address": 234881056,
+          "bytes_per_port": 32
+        }
+      ],
+      "parameters": [
+        {
+          "name": "linear_weight",
+          "symbol": "hbm0",
+          "offset": 0,
+          "shape": [
+            512,
+            512
+          ],
+          "address": 0,
+          "bytes_per_port": 4608
+        },
+        {
+          "name": "linear_bn",
+          "symbol": "hbm1",
+          "offset": 0,
+          "shape": [
+            1024
+          ],
+          "address": 4608,
+          "bytes_per_port": 64
+        }
+      ],
+      "storage": {
+        "runtime0": {
+          "address": 234881024,
+          "bytes_per_port": 32
+        },
+        "runtime1": {
+          "address": 234881056,
+          "bytes_per_port": 32
+        },
+        "hbm0": {
+          "address": 0,
+          "bytes_per_port": 4608
+        },
+        "hbm1": {
+          "address": 4608,
+          "bytes_per_port": 64
+        }
+      }
+    },
+    {
+      "name": "qwen36_linear_2048_32",
+      "header": "qwen36_linear_2048_32.h",
+      "sha256": "0ca0f580fb4f1fd3543e595ea6b69d7d2095f6b8a360ee0b30458386cbeead72",
+      "inputs": [
+        {
+          "name": "input",
+          "symbol": "runtime0",
+          "offset": 0,
+          "shape": [
+            1,
+            1,
+            2048
+          ],
+          "address": 234881024,
+          "bytes_per_port": 128
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output",
+          "symbol": "runtime1",
+          "offset": 0,
+          "shape": [
+            1,
+            1,
+            32
+          ],
+          "address": 234881152,
+          "bytes_per_port": 32
+        }
+      ],
+      "parameters": [
+        {
+          "name": "linear_weight",
+          "symbol": "hbm0",
+          "offset": 0,
+          "shape": [
+            32,
+            2048
+          ],
+          "address": 0,
+          "bytes_per_port": 1056
+        },
+        {
+          "name": "linear_bn",
+          "symbol": "hbm1",
+          "offset": 0,
+          "shape": [
+            64
+          ],
+          "address": 1056,
+          "bytes_per_port": 64
+        }
+      ],
+      "storage": {
+        "runtime0": {
+          "address": 234881024,
+          "bytes_per_port": 128
+        },
+        "runtime1": {
+          "address": 234881152,
+          "bytes_per_port": 32
+        },
+        "hbm0": {
+          "address": 0,
+          "bytes_per_port": 1056
+        },
+        "hbm1": {
+          "address": 1056,
+          "bytes_per_port": 64
+        }
+      }
+    },
+    {
+      "name": "qwen36_linear_2048_256",
+      "header": "qwen36_linear_2048_256.h",
+      "sha256": "342448a9a16b16b7eb1b7e8cdc62bda867516400652045b9669d3f20ddde35d6",
+      "inputs": [
+        {
+          "name": "input",
+          "symbol": "runtime0",
+          "offset": 0,
+          "shape": [
+            1,
+            1,
+            2048
+          ],
+          "address": 234881024,
+          "bytes_per_port": 128
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output",
+          "symbol": "runtime1",
+          "offset": 0,
+          "shape": [
+            1,
+            1,
+            256
+          ],
+          "address": 234881152,
+          "bytes_per_port": 32
+        }
+      ],
+      "parameters": [
+        {
+          "name": "linear_weight",
+          "symbol": "hbm0",
+          "offset": 0,
+          "shape": [
+            256,
+            2048
+          ],
+          "address": 0,
+          "bytes_per_port": 8448
+        },
+        {
+          "name": "linear_bn",
+          "symbol": "hbm1",
+          "offset": 0,
+          "shape": [
+            512
+          ],
+          "address": 8448,
+          "bytes_per_port": 64
+        }
+      ],
+      "storage": {
+        "runtime0": {
+          "address": 234881024,
+          "bytes_per_port": 128
+        },
+        "runtime1": {
+          "address": 234881152,
+          "bytes_per_port": 32
+        },
+        "hbm0": {
+          "address": 0,
+          "bytes_per_port": 8448
+        },
+        "hbm1": {
+          "address": 8448,
+          "bytes_per_port": 64
+        }
+      }
+    },
+    {
+      "name": "qwen36_linear_2048_512",
+      "header": "qwen36_linear_2048_512.h",
+      "sha256": "9c347101fd6b762569004a20b294e5959fa9df00813085f9eeea699481386dd6",
+      "inputs": [
+        {
+          "name": "input",
+          "symbol": "runtime0",
+          "offset": 0,
+          "shape": [
+            1,
+            1,
+            2048
+          ],
+          "address": 234881024,
+          "bytes_per_port": 128
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output",
+          "symbol": "runtime1",
+          "offset": 0,
+          "shape": [
+            1,
+            1,
+            512
+          ],
+          "address": 234881152,
+          "bytes_per_port": 32
+        }
+      ],
+      "parameters": [
+        {
+          "name": "linear_weight",
+          "symbol": "hbm0",
+          "offset": 0,
+          "shape": [
+            512,
+            2048
+          ],
+          "address": 0,
+          "bytes_per_port": 16896
+        },
+        {
+          "name": "linear_bn",
+          "symbol": "hbm1",
+          "offset": 0,
+          "shape": [
+            1024
+          ],
+          "address": 16896,
+          "bytes_per_port": 64
+        }
+      ],
+      "storage": {
+        "runtime0": {
+          "address": 234881024,
+          "bytes_per_port": 128
+        },
+        "runtime1": {
+          "address": 234881152,
+          "bytes_per_port": 32
+        },
+        "hbm0": {
+          "address": 0,
+          "bytes_per_port": 16896
+        },
+        "hbm1": {
+          "address": 16896,
+          "bytes_per_port": 64
+        }
+      }
+    },
+    {
+      "name": "qwen36_linear_512_2048",
+      "header": "qwen36_linear_512_2048.h",
+      "sha256": "61d85e575289784ebc747c9d462679e3f8d73066b7abf7ab5b9d2862c0060b88",
+      "inputs": [
+        {
+          "name": "input",
+          "symbol": "runtime0",
+          "offset": 0,
+          "shape": [
+            1,
+            1,
+            512
+          ],
+          "address": 234881024,
+          "bytes_per_port": 32
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output",
+          "symbol": "runtime1",
+          "offset": 0,
+          "shape": [
+            1,
+            1,
+            2048
+          ],
+          "address": 234881056,
+          "bytes_per_port": 128
+        }
+      ],
+      "parameters": [
+        {
+          "name": "linear_weight",
+          "symbol": "hbm0",
+          "offset": 0,
+          "shape": [
+            2048,
+            512
+          ],
+          "address": 0,
+          "bytes_per_port": 18432
+        },
+        {
+          "name": "linear_bn",
+          "symbol": "hbm1",
+          "offset": 0,
+          "shape": [
+            4096
+          ],
+          "address": 18432,
+          "bytes_per_port": 256
+        }
+      ],
+      "storage": {
+        "runtime0": {
+          "address": 234881024,
+          "bytes_per_port": 32
+        },
+        "runtime1": {
+          "address": 234881056,
+          "bytes_per_port": 128
+        },
+        "hbm0": {
+          "address": 0,
+          "bytes_per_port": 18432
+        },
+        "hbm1": {
+          "address": 18432,
+          "bytes_per_port": 256
+        }
+      }
+    },
+    {
+      "name": "qwen36_linear_2048_8192",
+      "header": "qwen36_linear_2048_8192.h",
+      "sha256": "0dfd4ef2f45a2f329eaaf535c62b206fd8445e5ee273e6fa4594f177ffdb62ee",
+      "inputs": [
+        {
+          "name": "input",
+          "symbol": "runtime0",
+          "offset": 0,
+          "shape": [
+            1,
+            1,
+            2048
+          ],
+          "address": 234881024,
+          "bytes_per_port": 128
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output",
+          "symbol": "runtime1",
+          "offset": 0,
+          "shape": [
+            1,
+            1,
+            8192
+          ],
+          "address": 234881152,
+          "bytes_per_port": 512
+        }
+      ],
+      "parameters": [
+        {
+          "name": "linear_weight",
+          "symbol": "hbm0",
+          "offset": 0,
+          "shape": [
+            8192,
+            2048
+          ],
+          "address": 0,
+          "bytes_per_port": 270336
+        },
+        {
+          "name": "linear_bn",
+          "symbol": "hbm1",
+          "offset": 0,
+          "shape": [
+            16384
+          ],
+          "address": 270336,
+          "bytes_per_port": 1024
+        }
+      ],
+      "storage": {
+        "runtime0": {
+          "address": 234881024,
+          "bytes_per_port": 128
+        },
+        "runtime1": {
+          "address": 234881152,
+          "bytes_per_port": 512
+        },
+        "hbm0": {
+          "address": 0,
+          "bytes_per_port": 270336
+        },
+        "hbm1": {
+          "address": 270336,
+          "bytes_per_port": 1024
+        }
+      }
+    },
+    {
+      "name": "qwen36_linear_2048_4096",
+      "header": "qwen36_linear_2048_4096.h",
+      "sha256": "f548abf66a1611727668c331bb088858f33ac452ef37f644d7c625c7847f9b7e",
+      "inputs": [
+        {
+          "name": "input",
+          "symbol": "runtime0",
+          "offset": 0,
+          "shape": [
+            1,
+            1,
+            2048
+          ],
+          "address": 234881024,
+          "bytes_per_port": 128
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output",
+          "symbol": "runtime1",
+          "offset": 0,
+          "shape": [
+            1,
+            1,
+            4096
+          ],
+          "address": 234881152,
+          "bytes_per_port": 256
+        }
+      ],
+      "parameters": [
+        {
+          "name": "linear_weight",
+          "symbol": "hbm0",
+          "offset": 0,
+          "shape": [
+            4096,
+            2048
+          ],
+          "address": 0,
+          "bytes_per_port": 135168
+        },
+        {
+          "name": "linear_bn",
+          "symbol": "hbm1",
+          "offset": 0,
+          "shape": [
+            8192
+          ],
+          "address": 135168,
+          "bytes_per_port": 512
+        }
+      ],
+      "storage": {
+        "runtime0": {
+          "address": 234881024,
+          "bytes_per_port": 128
+        },
+        "runtime1": {
+          "address": 234881152,
+          "bytes_per_port": 256
+        },
+        "hbm0": {
+          "address": 0,
+          "bytes_per_port": 135168
+        },
+        "hbm1": {
+          "address": 135168,
+          "bytes_per_port": 512
+        }
+      }
+    },
+    {
+      "name": "qwen36_linear_4096_2048",
+      "header": "qwen36_linear_4096_2048.h",
+      "sha256": "bac907b35e53b7aef37b14ffb06ecb7f4a451f6009ceb4c019798cd26887fd0e",
+      "inputs": [
+        {
+          "name": "input",
+          "symbol": "runtime0",
+          "offset": 0,
+          "shape": [
+            1,
+            1,
+            4096
+          ],
+          "address": 234881024,
+          "bytes_per_port": 256
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output",
+          "symbol": "runtime1",
+          "offset": 0,
+          "shape": [
+            1,
+            1,
+            2048
+          ],
+          "address": 234881280,
+          "bytes_per_port": 128
+        }
+      ],
+      "parameters": [
+        {
+          "name": "linear_weight",
+          "symbol": "hbm0",
+          "offset": 0,
+          "shape": [
+            2048,
+            4096
+          ],
+          "address": 0,
+          "bytes_per_port": 135168
+        },
+        {
+          "name": "linear_bn",
+          "symbol": "hbm1",
+          "offset": 0,
+          "shape": [
+            4096
+          ],
+          "address": 135168,
+          "bytes_per_port": 256
+        }
+      ],
+      "storage": {
+        "runtime0": {
+          "address": 234881024,
+          "bytes_per_port": 256
+        },
+        "runtime1": {
+          "address": 234881280,
+          "bytes_per_port": 128
+        },
+        "hbm0": {
+          "address": 0,
+          "bytes_per_port": 135168
+        },
+        "hbm1": {
+          "address": 135168,
+          "bytes_per_port": 256
+        }
+      }
+    },
+    {
+      "name": "qwen36_linear_2048_1024",
+      "header": "qwen36_linear_2048_1024.h",
+      "sha256": "af442a701fef59ea5ac7c817c36c9ae1b3c1d4a470d79a3aa0f6951be254bee7",
+      "inputs": [
+        {
+          "name": "input",
+          "symbol": "runtime0",
+          "offset": 0,
+          "shape": [
+            1,
+            1,
+            2048
+          ],
+          "address": 234881024,
+          "bytes_per_port": 128
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output",
+          "symbol": "runtime1",
+          "offset": 0,
+          "shape": [
+            1,
+            1,
+            1024
+          ],
+          "address": 234881152,
+          "bytes_per_port": 64
+        }
+      ],
+      "parameters": [
+        {
+          "name": "linear_weight",
+          "symbol": "hbm0",
+          "offset": 0,
+          "shape": [
+            1024,
+            2048
+          ],
+          "address": 0,
+          "bytes_per_port": 33792
+        },
+        {
+          "name": "linear_bn",
+          "symbol": "hbm1",
+          "offset": 0,
+          "shape": [
+            2048
+          ],
+          "address": 33792,
+          "bytes_per_port": 128
+        }
+      ],
+      "storage": {
+        "runtime0": {
+          "address": 234881024,
+          "bytes_per_port": 128
+        },
+        "runtime1": {
+          "address": 234881152,
+          "bytes_per_port": 64
+        },
+        "hbm0": {
+          "address": 0,
+          "bytes_per_port": 33792
+        },
+        "hbm1": {
+          "address": 33792,
+          "bytes_per_port": 128
+        }
+      }
+    }
+  ],
+  "cpu_boundaries": [
+    "ordinary RMSNorm",
+    "GDN conv/gates/FP32 state/gated norm",
+    "full attention norm/RoPE/KV/softmax/output gate",
+    "MoE route/SiLU/merge"
+  ],
+  "unsupported": [
+    "vision",
+    "MTP",
+    "batch>1",
+    "schemeB"
+  ],
+  "weight_cache": {
+    "base": 1048576,
+    "limit": 218103808
+  }
+}

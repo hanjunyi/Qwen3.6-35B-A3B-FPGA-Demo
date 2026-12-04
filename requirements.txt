@@ -1,0 +1,4 @@
+# Created by hanjunyi
+# Tested versions for reproducible deployment tokenizer behavior.
+numpy==2.4.6
+transformers==5.24.1

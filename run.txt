@@ -1,0 +1,26 @@
+Created by hanjunyi
+
+部署只需要本Demo目录（必须包括assets/和generated/），不需要Compiler或四个旧工程。
+可排除archive/、packed/旧缓存、build/、runs/和evidence/。
+目标机器需要匹配的XDMA FPGA/bitstream及Python、NumPy、Transformers、g++。
+
+在本工程根目录构建：
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/build.py
+
+运行：
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/generate.py --backend fpga --prompt '你好，请用一句话介绍自己。' --max-new-tokens 8 --output runs/my_chat
+
+默认启用MoE优化：shared/non-routed常驻、每层24专家缓存槽、decay-LFU、8 staging槽、SSD preadv/DMA合并、grouped prefill。
+可选：--expert-slots 24 --cache-policy decay_lfu --cache-horizon 16 --prefill-chunk 32
+--serial-prefill用于与同缓存策略的串行prefill对照。
+必须保留assets/experts_packed/（新indexed专家数据）和assets/weights/。
+CLI和PERFORMANCE.txt输出prefill/decode耗时与tokens/s，均三位小数；run.json/expert_cache.json有详细统计。
+
+CPU参考：将--backend fpga改为--backend cpu。
+输出目录必须是新路径。
+QWEN36_CPU可指定核号；默认CPU14，不存在则首个可用核。
+
+正式执行使用dlavm backend.build子图头的model_run，CPU连接GDN/attention/route边界。
+没有LayerGraph、JSON节点解释器或callback调度依赖。
+短聊天8token与量化CPU参考一致，但四层精度用例仍失败；方案B/C未做。
+测试、资产准备和限制见README.md；进度与证据见PROGRESS.md、evidence/。

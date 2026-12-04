@@ -1,0 +1,124 @@
+# Created by hanjunyi
+"""Scheme A host control joins real backend.build subgraphs at CPU boundaries.
+
+No JSON node interpreter/callback framework. Each group executes its compiled
+NPU model_run, while this readable host flow owns GDN state, KV and routing.
+"""
+import json
+from pathlib import Path
+import time
+import numpy as np
+from runtime.cpu_math import rms_norm,silu,sigmoid,top8
+
+ROOT=Path(__file__).resolve().parents[1]
+
+
+class Decoder:
+    def __init__(self,assets,linear,layers=None,max_tokens=2048):
+        self.assets,self.linear=assets,linear
+        self.layers=list(range(40)) if layers is None else list(layers)
+        manifest=json.loads((ROOT/'generated/model_manifest.json').read_text())
+        if manifest['config']!=assets.config:raise ValueError('Header/asset configuration mismatch')
+        self.mixers={l:(assets.gdn(l) if assets.config['layer_types'][l]=='linear_attention'
+                       else assets.attention(l,max_tokens)) for l in self.layers}
+        self.position=0;self.last_routes={};self.stats={'cpu_math_s':0.,'tokens':0}
+
+    def reset(self):
+        for mixer in self.mixers.values():mixer.reset()
+        self.position=0;self.last_routes={}
+
+    def expert(self,hidden,prefix):
+        gate,up=self.linear.group('qwen36_moe_gate_up',hidden,
+                                  [(prefix+'.gate_proj',2048,512),(prefix+'.up_proj',2048,512)])
+        return self.linear(prefix+'.down_proj',silu(gate)*up,512,2048)
+
+    def layer(self,hidden,layer):
+        p=f'block{layer:02d}'
+        normalized=rms_norm(hidden,self.assets.norm(p+'.input_layernorm',2048)).astype(np.float16)
+        if self.assets.config['layer_types'][layer]=='linear_attention':
+            qkv,z,a,b=self.linear.group('qwen36_gdn_projection',normalized,
+                [(p+'.linear_attn.in_proj_qkv',2048,8192),(p+'.linear_attn.in_proj_z',2048,4096),
+                 (p+'.linear_attn.in_proj_a',2048,32),(p+'.linear_attn.in_proj_b',2048,32)])
+            tick=time.perf_counter();context=self.mixers[layer].step(qkv,z,a,b)
+            self.stats['cpu_math_s']+=time.perf_counter()-tick
+            attention=self.linear(p+'.linear_attn.out_proj',context,4096,2048)
+        else:
+            q,k,v=self.linear.group('qwen36_full_attention_projection',normalized,
+                [(p+'.self_attn.q_proj',2048,8192),(p+'.self_attn.k_proj',2048,512),(p+'.self_attn.v_proj',2048,512)])
+            tick=time.perf_counter();context=self.mixers[layer].step(q,k,v)
+            self.stats['cpu_math_s']+=time.perf_counter()-tick
+            attention=self.linear(p+'.self_attn.o_proj',context,4096,2048)
+        hidden=(hidden+attention).astype(np.float16).astype(np.float32)
+        normalized=rms_norm(hidden,self.assets.norm(p+'.post_attention_layernorm',2048)).astype(np.float16)
+        logits=self.linear(p+'.mlp.gate',normalized,2048,256)
+        ids,weights=top8(logits);self.last_routes[layer]=(ids.tolist(),weights.tolist())
+        self.linear.begin_experts(layer,ids)
+        routed=np.zeros(2048,dtype=np.float32)
+        for expert,weight in zip(ids,weights):routed+=self.expert(normalized,p+f'.mlp.experts.{expert}')*weight
+        shared=self.expert(normalized,p+'.mlp.shared_expert')
+        scalar=self.assets.dequant(p+'.mlp.shared_expert_gate',2048,1)[0]@normalized.astype(np.float32)
+        return (hidden+routed+shared*sigmoid(scalar)).astype(np.float16).astype(np.float32)
+
+    def prefill(self,tokens):
+        """Layer-major prefill; each union routed expert loads once per layer.
+
+        GDN/KV updates remain chronological within each layer. Expert execution
+        may be regrouped, but the final per-token sum preserves original top8 rank.
+        """
+        hidden=np.stack([self.assets.embedding(t).astype(np.float16).astype(np.float32) for t in tokens])
+        for layer in self.layers:
+            p=f'block{layer:02d}';attention=[]
+            for row in hidden:
+                x=rms_norm(row,self.assets.norm(p+'.input_layernorm',2048)).astype(np.float16)
+                if self.assets.config['layer_types'][layer]=='linear_attention':
+                    qkv,z,a,b=self.linear.group('qwen36_gdn_projection',x,
+                        [(p+'.linear_attn.in_proj_qkv',2048,8192),(p+'.linear_attn.in_proj_z',2048,4096),
+                         (p+'.linear_attn.in_proj_a',2048,32),(p+'.linear_attn.in_proj_b',2048,32)])
+                    tick=time.perf_counter();context=self.mixers[layer].step(qkv,z,a,b)
+                    self.stats['cpu_math_s']+=time.perf_counter()-tick
+                    attention.append(self.linear(p+'.linear_attn.out_proj',context,4096,2048))
+                else:
+                    q,k,v=self.linear.group('qwen36_full_attention_projection',x,
+                        [(p+'.self_attn.q_proj',2048,8192),(p+'.self_attn.k_proj',2048,512),(p+'.self_attn.v_proj',2048,512)])
+                    tick=time.perf_counter();context=self.mixers[layer].step(q,k,v)
+                    self.stats['cpu_math_s']+=time.perf_counter()-tick
+                    attention.append(self.linear(p+'.self_attn.o_proj',context,4096,2048))
+            residual=(hidden+np.stack(attention)).astype(np.float16).astype(np.float32)
+            normalized=rms_norm(residual,self.assets.norm(p+'.post_attention_layernorm',2048)).astype(np.float16)
+            ids=[];weights=[]
+            for row in normalized:
+                route,w=top8(self.linear(p+'.mlp.gate',row,2048,256));ids.append(route);weights.append(w)
+            ids=np.stack(ids);weights=np.stack(weights)
+            contributions=np.empty((len(tokens),8,2048),dtype=np.float32)
+            def execute(expert,address):
+                self.linear.bind_expert(layer,expert,address)
+                for token,rank in np.argwhere(ids==expert):
+                    contributions[token,rank]=self.expert(normalized[token],p+f'.mlp.experts.{expert}')
+            self.linear.prefill_experts(layer,ids,execute)
+            routed=np.zeros_like(residual)
+            for rank in range(8):routed+=contributions[:,rank]*weights[:,rank,None]
+            shared=np.stack([self.expert(row,p+'.mlp.shared_expert') for row in normalized])
+            scalar_weight=self.assets.dequant(p+'.mlp.shared_expert_gate',2048,1)[0]
+            # Keep the same per-token GEMV reduction as decode; a batched GEMM
+            # changes rounding and can amplify through later routed layers.
+            scalar=np.array([scalar_weight@row.astype(np.float32) for row in normalized])
+            hidden=(residual+routed+shared*sigmoid(scalar)[:,None]).astype(np.float16).astype(np.float32)
+            self.last_routes[layer]=(ids[-1].tolist(),weights[-1].tolist())
+        self.position+=len(tokens);self.stats['tokens']+=len(tokens)
+        return hidden[-1]
+
+    def step_hidden(self,token,callback=None):
+        hidden=self.assets.embedding(token).astype(np.float16).astype(np.float32)
+        for layer in self.layers:
+            hidden=self.layer(hidden,layer)
+            if callback:callback(layer,hidden,self.last_routes[layer])
+        self.position+=1;self.stats['tokens']+=1
+        return hidden
+
+    def lm_head(self,hidden):
+        normalized=rms_norm(hidden,self.assets.norm('model.norm',2048)).astype(np.float16)
+        size=self.assets.config['vocab_size'];logits=np.empty(size,dtype=np.float32)
+        for start in range(0,size,1024):
+            rows=min(1024,size-start)
+            logits[start:start+rows]=self.linear('lm_head',normalized,2048,size,start,rows)
+        return logits

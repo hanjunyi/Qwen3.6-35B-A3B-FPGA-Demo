@@ -1,0 +1,89 @@
+# Created by hanjunyi
+"""Complete routed experts in per-layer HBM slots; shared experts are not here."""
+import time
+from runtime.expert_policy import ExpertPolicy
+from runtime.expert_store import ExpertStore
+
+
+class ExpertCache:
+    def __init__(self, assets, board, base, slots=24, kind='decay_lfu', horizon=16):
+        self.board=board;self.base=base;self.slots=slots
+        sizes=[assets.manifest['weights']['block00.mlp.experts.0.'+p]['bytes_per_port']
+               for p in ['gate_proj','up_proj','down_proj']]
+        self.sizes=sizes;self.offsets=[0,sizes[0],sizes[0]+sizes[1]]
+        self.stride=(sum(sizes)+4095)//4096*4096
+        self.staging=base+40*slots*self.stride;self.end=self.staging+8*self.stride
+        if self.end>0x0d000000:raise MemoryError('Expert cache exceeds reserved HBM budget')
+        self.policy=ExpertPolicy(slots,kind,horizon);self.store=ExpertStore(assets,self.stride)
+        self.events=[];self.poisoned=False;self.phase='decode';self.position=0
+        self.stats={'expert_hits':0,'expert_misses':0,'evictions':0,'bypasses':0,
+                    'upload_bytes':0,'dma_groups':0,'prefill_unique_experts':0}
+    def close(self):self.store.close()
+    def address(self,layer,slot):
+        return self.base+(layer*self.slots+slot)*self.stride if slot<self.slots else self.staging+(slot-self.slots)*self.stride
+    def _upload(self,layer,records):
+        records=sorted(records,key=lambda x:self.address(layer,x[1]))
+        for start in range(0,len(records),8):
+            batch=records[start:start+8];data=self.store.read(layer,[r[0] for r in batch])
+            first=0
+            while first<len(batch):
+                end=first+1
+                while end<len(batch) and self.address(layer,batch[end][1])==self.address(layer,batch[end-1][1])+self.stride:end+=1
+                block=data[:,first:end].reshape(32,(end-first)*self.stride)
+                self.board.upload_aligned(block,self.address(layer,batch[first][1]))
+                self.stats['upload_bytes']+=block.nbytes;self.stats['dma_groups']+=1;first=end
+    def load(self,layer,ids):
+        if self.poisoned:raise RuntimeError('Expert cache invalid after failed I/O')
+        plan=self.policy.begin(layer,ids);tick=time.perf_counter()
+        read_before=self.store.stats.copy();upload_before=self.stats['upload_bytes'];groups_before=self.stats['dma_groups']
+        try:
+            self._upload(layer,[(m.expert,m.slot) for m in plan.misses])
+            self.policy.commit(plan)
+        except BaseException:
+            self.policy.abort(plan);self.poisoned=True;raise
+        self.stats['expert_hits']+=plan.hits;self.stats['expert_misses']+=len(plan.misses)
+        self.stats['evictions']+=plan.evictions;self.stats['bypasses']+=plan.bypasses
+        self.events.append(dict(phase=self.phase,position=self.position,layer=layer,ids=list(plan.ids),
+            hits=plan.hits,misses=len(plan.misses),evictions=plan.evictions,bypasses=plan.bypasses,
+            read_bytes=self.store.stats['read_bytes']-read_before['read_bytes'],
+            read_s=self.store.stats['read_s']-read_before['read_s'],
+            upload_bytes=self.stats['upload_bytes']-upload_before,dma_groups=self.stats['dma_groups']-groups_before,
+            seconds=time.perf_counter()-tick))
+        return {e:self.address(layer,s) for e,s in plan.slots.items()}
+    def prefill(self,layer,routes,execute):
+        """Policy follows token order; each union expert is physically executed once.
+
+        Resident experts execute first; then final cache residents; then bypass
+        experts in staging. Publish policy only after all loads/executions succeed.
+        """
+        if self.poisoned:raise RuntimeError('Expert cache failed')
+        read_before=self.store.stats.copy();upload_before=self.stats['upload_bytes'];groups_before=self.stats['dma_groups']
+        candidate=self.policy.clone();plans=[]
+        for ids in routes:
+            plan=candidate.begin(layer,ids);plans.append(plan);candidate.commit(plan)
+        before=self.policy.resident(layer);after=candidate.resident(layer)
+        needed={int(e) for ids in routes for e in ids};computed=set()
+        try:
+            for slot,e in enumerate(before):
+                if e in needed:execute(e,self.address(layer,slot));computed.add(e)
+            loads=[(e,s) for s,e in enumerate(after) if e>=0 and before[s]!=e]
+            self._upload(layer,loads)
+            for slot,e in enumerate(after):
+                if e in needed and e not in computed:execute(e,self.address(layer,slot));computed.add(e)
+            missing=sorted(needed-computed)
+            for first in range(0,len(missing),8):
+                batch=missing[first:first+8];self._upload(layer,[(e,self.slots+i) for i,e in enumerate(batch)])
+                for i,e in enumerate(batch):execute(e,self.address(layer,self.slots+i));computed.add(e)
+            if computed!=needed:raise RuntimeError('Grouped prefill omitted an expert')
+        except BaseException:self.poisoned=True;raise
+        self.policy=candidate;self.stats['prefill_unique_experts']+=len(needed)
+        for offset,plan in enumerate(plans):
+            self.stats['expert_hits']+=plan.hits;self.stats['expert_misses']+=len(plan.misses)
+            self.stats['evictions']+=plan.evictions;self.stats['bypasses']+=plan.bypasses
+            self.events.append(dict(phase='prefill',position=self.position+offset,layer=layer,
+                ids=list(plan.ids),hits=plan.hits,misses=len(plan.misses),evictions=plan.evictions,
+                bypasses=plan.bypasses,policy_replay=True,
+                physical_read_bytes=(self.store.stats['read_bytes']-read_before['read_bytes']) if offset==0 else 0,
+                physical_upload_bytes=(self.stats['upload_bytes']-upload_before) if offset==0 else 0,
+                physical_dma_groups=(self.stats['dma_groups']-groups_before) if offset==0 else 0,
+                group_unique_experts=len(needed) if offset==0 else 0))

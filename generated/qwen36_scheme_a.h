@@ -1,0 +1,15 @@
+// Created by hanjunyi
+#pragma once
+#include "qwen36_gdn_projection.h"
+#include "qwen36_full_attention_projection.h"
+#include "qwen36_moe_gate_up.h"
+#include "qwen36_linear_128_512.h"
+#include "qwen36_linear_512_512.h"
+#include "qwen36_linear_2048_32.h"
+#include "qwen36_linear_2048_256.h"
+#include "qwen36_linear_2048_512.h"
+#include "qwen36_linear_512_2048.h"
+#include "qwen36_linear_2048_8192.h"
+#include "qwen36_linear_2048_4096.h"
+#include "qwen36_linear_4096_2048.h"
+#include "qwen36_linear_2048_1024.h"

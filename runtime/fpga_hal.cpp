@@ -1,0 +1,81 @@
+// Created by hanjunyi
+// Minimal FPGA CSR provider for compiler-generated headers. DMA is owned by Python.
+#include <cstdint>
+#include <chrono>
+#include <atomic>
+#include <stdexcept>
+#include <string>
+#include <cstdio>
+#include <fcntl.h>
+#include <unistd.h>
+#include <sys/mman.h>
+
+struct Handle {
+    int fd = -1;
+    volatile uint32_t* regs = nullptr;
+    uint64_t launches = 0;
+    std::chrono::steady_clock::time_point start;
+    uint64_t timeout_ms = 10000;
+};
+using HANDLE = Handle*;
+static thread_local std::string error;
+
+static void CSB_Write(HANDLE& h, uint32_t reg, uint32_t value) {
+    if (!h || reg >= 1024) throw std::runtime_error("invalid CSB write");
+    if (reg == 34 || reg == 145) {
+        h->start = std::chrono::steady_clock::now();
+        ++h->launches;
+    }
+    std::atomic_thread_fence(std::memory_order_seq_cst);
+    h->regs[reg] = value;
+    std::atomic_thread_fence(std::memory_order_seq_cst);
+    if (reg == 34 || reg == 145) {
+        // Flush the posted MMIO write and allow the clock-domain start handshake
+        // to retire the previous done bit. Otherwise the first read can see stale
+        // R1=1 and the caller reads HBM while the new operation is still running.
+        (void)h->regs[reg];
+        const auto guard = std::chrono::steady_clock::now();
+        while (std::chrono::steady_clock::now() - guard < std::chrono::microseconds(50))
+            std::atomic_signal_fence(std::memory_order_seq_cst);
+    }
+}
+static uint32_t CSB_Read(HANDLE& h, uint32_t reg) {
+    if (!h || reg >= 1024) throw std::runtime_error("invalid CSB read");
+    std::atomic_thread_fence(std::memory_order_seq_cst);
+    uint32_t value = h->regs[reg];
+    if ((reg == 1 || reg == 129) && value != 1 &&
+        std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now() - h->start).count() > (long long)h->timeout_ms)
+        throw std::runtime_error("FPGA completion timeout at R" + std::to_string(reg));
+    return value;
+}
+static int DDR_Write_bin(HANDLE&, const char*, uint64_t, uint64_t) {
+    throw std::runtime_error("Use runtime packed-weight DMA loader, not generated file loader");
+}
+#include "../generated/runtime_bindings.h"
+
+extern "C" const char* q36_error() { return error.c_str(); }
+extern "C" HANDLE q36_open(const char* device, uint64_t timeout_ms) {
+    Handle* h = new Handle();
+    h->timeout_ms = timeout_ms;
+    h->fd = ::open(device, O_RDWR | O_SYNC | O_CLOEXEC);
+    if (h->fd < 0) { error = "cannot open FPGA control device"; delete h; return nullptr; }
+    void* ptr = mmap(nullptr, 4096, PROT_READ | PROT_WRITE, MAP_SHARED, h->fd, 0x20000);
+    if (ptr == MAP_FAILED) { error = "cannot map FPGA CSR page"; close(h->fd); delete h; return nullptr; }
+    h->regs = static_cast<volatile uint32_t*>(ptr);
+    return h;
+}
+extern "C" void q36_close(HANDLE h) {
+    if (!h) return;
+    munmap(const_cast<uint32_t*>(h->regs), 4096); close(h->fd); delete h;
+}
+extern "C" uint64_t q36_launches(HANDLE h) { return h ? h->launches : 0; }
+extern "C" int q36_graph(HANDLE h, int graph, const uint64_t* parameters,
+                          uint64_t input, const uint64_t* outputs) {
+    try {
+        if (!h || !parameters || !outputs) throw std::runtime_error("invalid graph bindings");
+        if (q36_run_backend_graph(h, graph, parameters, input, outputs))
+            throw std::runtime_error("unknown backend graph");
+        return 0;
+    } catch (const std::exception& e) { error = e.what(); return -1; }
+}
