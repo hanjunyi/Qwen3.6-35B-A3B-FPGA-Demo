@@ -35,7 +35,7 @@ static void CSB_Write(HANDLE& h, uint32_t reg, uint32_t value) {
         // R1=1 and the caller reads HBM while the new operation is still running.
         (void)h->regs[reg];
         const auto guard = std::chrono::steady_clock::now();
-        while (std::chrono::steady_clock::now() - guard < std::chrono::microseconds(50))
+        while (std::chrono::steady_clock::now() - guard < std::chrono::microseconds(100))
             std::atomic_signal_fence(std::memory_order_seq_cst);
     }
 }
@@ -53,6 +53,7 @@ static int DDR_Write_bin(HANDLE&, const char*, uint64_t, uint64_t) {
     throw std::runtime_error("Use runtime packed-weight DMA loader, not generated file loader");
 }
 #include "../generated/runtime_bindings.h"
+#include "../generated_opt/optimized_subgraphs.h"
 
 extern "C" const char* q36_error() { return error.c_str(); }
 extern "C" HANDLE q36_open(const char* device, uint64_t timeout_ms) {
@@ -79,3 +80,5 @@ extern "C" int q36_graph(HANDLE h, int graph, const uint64_t* parameters,
         return 0;
     } catch (const std::exception& e) { error = e.what(); return -1; }
 }
+#include "native_io.inc"
+#include "optimized_io.inc"

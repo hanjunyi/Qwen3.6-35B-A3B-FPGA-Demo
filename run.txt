@@ -18,6 +18,10 @@ CLI和PERFORMANCE.txt输出prefill/decode耗时与tokens/s，均三位小数；r
 
 CPU参考：将--backend fpga改为--backend cpu。
 输出目录必须是新路径。
+--expert-slots是每层完整routed专家缓存槽数，不是执行专家数；模型仍top8，shared专家常驻。
+当前默认24、最大86；--cache-policy支持lru/lfu/window_lfu/decay_lfu。
+FPGA锁占用时会显示真实持锁PID/命令，推理尚未开始；可加--fpga-wait-seconds 600等待。
+不要删除锁文件、绕过互斥或同时跑旧Qwen3上板任务。
 QWEN36_CPU可指定核号；默认CPU14，不存在则首个可用核。
 
 正式执行使用dlavm backend.build子图头的model_run，CPU连接GDN/attention/route边界。

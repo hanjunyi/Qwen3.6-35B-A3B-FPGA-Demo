@@ -37,6 +37,12 @@ class FPGALinear:
             cursor=(cursor+4095)//4096*4096;self.resident[name]=cursor
             cursor+=info['bytes_per_port']
         cache_base=(cursor+4095)//4096*4096
+        expert_bytes=sum(assets.manifest['weights']['block00.mlp.experts.0.'+p]['bytes_per_port']
+                         for p in ['gate_proj','up_proj','down_proj'])
+        expert_stride=(expert_bytes+4095)//4096*4096
+        self.max_slots=(0x0d000000-cache_base-8*expert_stride)//(40*expert_stride)
+        if not 8<=slots<=self.max_slots:
+            raise ValueError(f'--expert-slots must be8..{self.max_slots} for the current HBM layout')
         self.cache=ExpertCache(assets,board,cache_base,slots,policy,horizon)
         tick=time.perf_counter()
         try:
@@ -46,9 +52,31 @@ class FPGALinear:
         except BaseException:self.cache.close();raise
         self.stats['resident_load_s']=time.perf_counter()-tick
         self.layout={'resident_start':0x00100000,'resident_end':cursor,'expert_cache_base':cache_base,
-                     'expert_slots_per_layer':slots,'expert_slot_bytes_per_port':self.cache.stride,
+                     'expert_slots_per_layer':slots,'max_expert_slots_per_layer':self.max_slots,'expert_slot_bytes_per_port':self.cache.stride,
                      'staging_base':self.cache.staging,'cache_end':self.cache.end,'scratch_base':0x0e000000,
                      'shared_experts':'resident; always executed; never routed/evicted','policy':policy}
+
+    def argmax(self,x,read_logits=False):
+        data,factor=self._scaled(x)
+        token,logits=self.board.lm_head(data,self.resident['lm_head'],self._bn(248320),read_logits)
+        self.stats['hardware_argmax_calls']=self.stats.get('hardware_argmax_calls',0)+1
+        return token,None if logits is None else (logits/factor).astype(np.float16).astype(np.float32)
+
+    def expert_fused(self,x,prefix):
+        # SiLU is nonlinear: do not apply the normal projection input scaling
+        # across gate->activation. The graph executes true input values.
+        if not hasattr(self,'silu_lut'):
+            wt=[0x0000,0x94e9,0xa42a,0xaa55,0xadf1,0xa7ce,0x2d4c,0x3375,0x365f,0x38bc,0x3a56,0x3bbf,0x3c5b,0x3c22,0x3c04,0x3c00]
+            bias=[0x0000,0xa2a9,0xaf46,0xb459,0xb6c3,0xb517,0xb1e1,0xac88,0x9ffa,0x9ceb,0xad67,0xb387,0xb69e,0xb27d,0xa847,0x0000]
+            regions=[0xca00,0xc6ae,0xc4c3,0xc2f3,0xbeb4,0xbcbf,0xba02,0xb61b,0xa3e7,0x365c,0x3ad7,0x3de8,0x438d,0x45b0,0x4900,0x0000]
+            table=np.zeros(128,dtype=np.uint8);table[:96]=np.array(wt+bias+regions,dtype='<u2').view(np.uint8)
+            self.silu_lut=0x0d800000;self.board._dma(0,self.silu_lut,data=table)
+        params=[self._weight(prefix+'.gate_proj',2048,512),self._bn(512),self.silu_lut,
+                self._weight(prefix+'.up_proj',2048,512),self._bn(512),
+                self._weight(prefix+'.down_proj',512,2048),self._bn(2048)]
+        out=self.board.expert_fused(np.asarray(x,dtype=np.float16).astype(np.float32),params)
+        self.stats['fused_expert_calls']=self.stats.get('fused_expert_calls',0)+1
+        return out
 
     def close(self):self.cache.close()
     def begin_experts(self,layer,ids):

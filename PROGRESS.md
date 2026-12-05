@@ -1,7 +1,7 @@
 <!-- Created by hanjunyi -->
 # Implementation progress — backend.build rebuild
 
-Updated: 2026-12-04
+Updated: 2026-12-05
 
 ## Current architecture (replaces archived LayerGraph prototype)
 
@@ -32,15 +32,16 @@ Updated: 2026-12-04
 - Expert cache4834hits/3486misses/2135evictions/391bypasses; includes logicalpolicyreplay duringprefill. Physical groupedprefill union2277experts. SSDlogicalreads5.10GB/2848calls,181mergedreadspans; Linuxpagecache effects not separated.
 - FourlayerCPU-vs-FPGA precision remains FAIL (~13.17% secondtokenlayer3), unchanged by optimization; not accepted as fullaccuracy.
 - Assets/experts_packed adds~15.9GiB indexedroutedcopy; include it when deploying. Prior assets/weights retained forCPUreference/residents.
-- Await uservalidation; do not proceed with schemeB/C yet. Full details in MOE_OPTIMIZATIONS.md.
+- User validated MoE, tested B, then requested revertB and optimizeA. B source/patch preserved under archive/scheme_b_20261205. No new optimization changes committed/pushed. Full MoE details in MOE_OPTIMIZATIONS.md.
 
 ## Explicit limitations / next work
 
 - Scheme A execution works for tested short chat; broad quality, raw-token discrepancies and long-context accuracy unresolved.
 - MoE runtime upgraded: non-routed/router/LM head/shared experts resident; per-layer24 routed slots +8 staging; transactional decay-LFU/LRU/LFU/window-LFU, pinnedTop8, bypass, indexed SSD preadv/coalesced DMA and reusable buffers. Layer-major expert-grouped prefill preserves GDN/KV chronology and rank accumulation; NPU primitives stillT1. No controlled performance promise.
-- Scheme B not started until scheme-A precision/reproducibility work; scheme C requires user's later decision.
+- B prototype archived and reverted; active codeAonly. New nativeDMA/outputclear switch/hardwareargmax implemented; expertfusedNPUchain optional due SiLUapproximation. Safe24cache0.547decodeTPS, safe86cache0.637TPS, optionalfused86cache0.867TPS with conservative100usguard. Shortchat8IDs match. Details in A_OPTIMIZATION_LOG.md and SCHEME_B_PERFORMANCE_ANALYSIS.md. Await userverification, no commit.
 - Linux/XDMA/matching bitstream still required on deployment host. CPU affinity defaults14 if available, otherwise first allowed CPU; QWEN36_CPU can override.
 - No actual other-server FPGA run has been performed. Clean relocation tests verify file independence, not arbitrary board compatibility.
+- 2026-12-06: user confirmed other people are running Qwen3 on the shared FPGA. Never terminate their processes, remove the lock or bypass mutual exclusion. The cache86/max64token reproduction waited120s and remained blocked; inference NOT_RUN. No further automatic retries; user will coordinate availability and test manually. Live PID diagnostics and --fpga-wait-seconds are implemented; changes remain uncommitted.
 
 ## Immutable sources
 

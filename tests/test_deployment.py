@@ -14,7 +14,7 @@ class DeploymentTests(unittest.TestCase):
     def test_relocated_demo(self):
         with tempfile.TemporaryDirectory(prefix='q36-demo-deploy-') as temporary:
             destination=Path(temporary)/'demo'
-            shutil.copytree(ROOT,destination,ignore=shutil.ignore_patterns('archive','packed','runs','evidence','build','assets','__pycache__'))
+            shutil.copytree(ROOT,destination,ignore=shutil.ignore_patterns('.git','archive','packed','runs','evidence','build','assets','__pycache__'))
             # Local hard links are regular independent file entries, not symlinks
             # to another project. A production copy contains these same bytes.
             shutil.copytree(ROOT/'assets',destination/'assets',copy_function=lambda a,b:__import__('os').link(a,b))

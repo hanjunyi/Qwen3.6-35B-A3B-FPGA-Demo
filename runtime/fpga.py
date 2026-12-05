@@ -1,18 +1,19 @@
 # Created by hanjunyi
 """Serialized xdma0 device access with aligned direct DMA and generated kernels."""
 import ctypes as C
-import fcntl
 import os
 from pathlib import Path
 import time
 import numpy as np
 from runtime.layout import PORTS, PORT_STRIDE, pack_feature, unpack_feature, identity_bn
+from runtime.fpga_lock import acquire_fpga_lock
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 class FPGA:
-    def __init__(self, timeout_ms=10000):
+    def __init__(self, timeout_ms=10000, native_io=True, debug_clear=False, wait_seconds=0):
+        self.native_io=native_io;self.debug_clear=debug_clear;self.io_handle=None
         self.handle = None
         self.fds = []
         self.lockfd = -1
@@ -27,6 +28,19 @@ class FPGA:
         self.lib.q36_error.restype = C.c_char_p
         self.lib.q36_graph.argtypes = [C.c_void_p, C.c_int, C.POINTER(C.c_uint64), C.c_uint64, C.POINTER(C.c_uint64)]
         self.lib.q36_graph.restype = C.c_int
+        self.lib.q36_io_open.restype=C.c_void_p
+        self.lib.q36_io_close.argtypes=[C.c_void_p]
+        self.lib.q36_io_stats.argtypes=[C.c_void_p,C.POINTER(C.c_uint64),C.POINTER(C.c_double)]
+        self.lib.q36_graph_io.argtypes=[C.c_void_p,C.c_void_p,C.c_int,C.POINTER(C.c_uint64),
+            C.POINTER(C.c_float),C.c_int,C.c_uint64,C.POINTER(C.c_uint64),C.POINTER(C.c_int),
+            C.c_int,C.POINTER(C.c_float),C.c_int]
+        self.lib.q36_graph_io.restype=C.c_int
+        self.lib.q36_lm_native.argtypes=[C.c_void_p,C.c_void_p,C.POINTER(C.c_float),C.c_uint64,C.c_uint64,
+            C.c_uint64,C.c_uint64,C.POINTER(C.c_int),C.POINTER(C.c_float)]
+        self.lib.q36_lm_native.restype=C.c_int
+        self.lib.q36_expert_native.argtypes=[C.c_void_p,C.c_void_p,C.POINTER(C.c_float),C.POINTER(C.c_uint64),
+            C.c_uint64,C.c_uint64,C.POINTER(C.c_float)]
+        self.lib.q36_expert_native.restype=C.c_int
         import json
         self.manifest = json.loads((ROOT / 'generated/model_manifest.json').read_text())
         self.graphs = {g['name']: (i, g) for i, g in enumerate(self.manifest['subgraphs'])}
@@ -40,12 +54,7 @@ class FPGA:
             f.argtypes = [C.c_int, C.c_void_p, C.c_size_t, C.c_int64]
             f.restype = C.c_ssize_t
         try:
-            try:
-                self.lockfd = os.open('/tmp/moe_flow_xdma0.lock', os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW)
-            except FileNotFoundError:
-                self.lockfd = os.open('/tmp/moe_flow_xdma0.lock', os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_CLOEXEC | os.O_NOFOLLOW, 0o666)
-            # Linux flock does not require a writable FD. Do not chmod another user's lock.
-            fcntl.flock(self.lockfd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            self.lockfd = acquire_fpga_lock(wait_seconds)
             self._check_foreign_owner()
             self.handle = self.lib.q36_open(b'/dev/xdma0_user', timeout_ms)
             if not self.handle:
@@ -54,6 +63,9 @@ class FPGA:
             self.fds.append(self.h2c)
             self.c2h = os.open('/dev/xdma0_c2h_0', os.O_RDWR | os.O_CLOEXEC)
             self.fds.append(self.c2h)
+            if self.native_io:
+                self.io_handle=self.lib.q36_io_open()
+                if not self.io_handle:raise RuntimeError(self.lib.q36_error().decode())
         except BaseException:
             self.close()
             raise
@@ -73,6 +85,8 @@ class FPGA:
                 pass
 
     def close(self):
+        if self.io_handle:
+            self.lib.q36_io_close(self.io_handle);self.io_handle=None
         if self.handle:
             self.lib.q36_close(self.handle)
             self.handle = None
@@ -161,6 +175,56 @@ class FPGA:
         return np.stack([np.frombuffer(self._dma(p, local, size=bytes_per_port), dtype=dtype)
                          for p in range(PORTS)])
 
+    def _native_graph(self,index,x,parameter_addresses,input_address,outputs,channels):
+        x=np.ascontiguousarray(x,dtype=np.float32)
+        result=np.empty(sum(channels),dtype=np.float32)
+        count=(C.c_uint64*2)();seconds=(C.c_double*2)()
+        self.lib.q36_io_stats(self.io_handle,count,seconds)
+        before=(count[0],count[1],seconds[0],seconds[1])
+        rc=self.lib.q36_graph_io(self.handle,self.io_handle,index,
+            (C.c_uint64*len(parameter_addresses))(*parameter_addresses),x.ctypes.data_as(C.POINTER(C.c_float)),
+            x.size,input_address,(C.c_uint64*len(outputs))(*outputs),(C.c_int*len(channels))(*channels),
+            len(channels),result.ctypes.data_as(C.POINTER(C.c_float)),int(self.debug_clear))
+        self.lib.q36_io_stats(self.io_handle,count,seconds)
+        for key,value in [('dma_calls',count[0]-before[0]),('dma_bytes',count[1]-before[1]),
+                          ('dma_s',seconds[0]-before[2]),('mvm_s',seconds[1]-before[3])]:self.stats[key]+=value
+        self.stats['native_graph_calls']=self.stats.get('native_graph_calls',0)+1
+        if rc or not np.isfinite(result).all():
+            self.poisoned=True;raise RuntimeError(self.lib.q36_error().decode() if rc else 'Nonfinite native graph')
+        self.stats['mvms']+=len(channels)
+        return list(np.split(result,np.cumsum(channels)[:-1]))
+
+    def _record_native(self,execute):
+        if self.poisoned or not self.io_handle:raise RuntimeError('Native FPGA session unavailable')
+        counts=(C.c_uint64*2)();times=(C.c_double*2)()
+        self.lib.q36_io_stats(self.io_handle,counts,times);before=list(counts)+list(times)
+        rc=execute()
+        self.lib.q36_io_stats(self.io_handle,counts,times)
+        for k,v in [('dma_calls',counts[0]-before[0]),('dma_bytes',counts[1]-before[1]),
+                    ('dma_s',times[0]-before[2]),('mvm_s',times[1]-before[3])]:self.stats[k]+=v
+        if rc:self.poisoned=True;raise RuntimeError(self.lib.q36_error().decode())
+
+    def lm_head(self,x,weight,bn,read_logits=False):
+        x=np.ascontiguousarray(x,dtype=np.float32);token=C.c_int()
+        logits=np.empty(248320,dtype=np.float32) if read_logits else None
+        pointer=logits.ctypes.data_as(C.POINTER(C.c_float)) if logits is not None else None
+        self._record_native(lambda:self.lib.q36_lm_native(self.handle,self.io_handle,
+            x.ctypes.data_as(C.POINTER(C.c_float)),weight,bn,0x0e000000,0x0e100000,C.byref(token),pointer))
+        if not 0<=token.value<248320:self.poisoned=True;raise ValueError('Hardware argmax outside vocabulary')
+        self.stats['mvms']+=243
+        self.stats['hardware_argmax_calls']=self.stats.get('hardware_argmax_calls',0)+1
+        return token.value,logits
+
+    def expert_fused(self,x,parameters):
+        x=np.ascontiguousarray(x,dtype=np.float32);result=np.empty(2048,dtype=np.float32)
+        self._record_native(lambda:self.lib.q36_expert_native(self.handle,self.io_handle,
+            x.ctypes.data_as(C.POINTER(C.c_float)),(C.c_uint64*len(parameters))(*parameters),
+            0x0e200000,0x0e300000,result.ctypes.data_as(C.POINTER(C.c_float))))
+        if not np.isfinite(result).all():self.poisoned=True;raise ValueError('Nonfinite fused expert')
+        self.stats['mvms']+=3
+        self.stats['fused_expert_calls']=self.stats.get('fused_expert_calls',0)+1
+        return result
+
     def run_graph(self, name, x, parameter_addresses):
         if self.poisoned or not self.handle:
             raise RuntimeError('FPGA session is closed or failed')
@@ -168,9 +232,13 @@ class FPGA:
         if len(parameter_addresses) != len(graph['parameters']):
             raise ValueError('Graph parameter binding count mismatch')
         input_address = graph['inputs'][0]['address']
+        if self.native_io:
+            return self._native_graph(index,x,parameter_addresses,input_address,
+                [o['address'] for o in graph['outputs']],[o['shape'][-1] for o in graph['outputs']])
         self.upload(pack_feature(x), input_address)
-        for output in graph['outputs']:
-            self.upload(np.zeros((PORTS, output['bytes_per_port']), dtype=np.uint8), output['address'])
+        if self.debug_clear:
+            for output in graph['outputs']:
+                self.upload(np.zeros((PORTS, output['bytes_per_port']), dtype=np.uint8), output['address'])
         parameters = (C.c_uint64 * len(parameter_addresses))(*parameter_addresses)
         outputs = (C.c_uint64 * len(graph['outputs']))(*(o['address'] for o in graph['outputs']))
         tick = time.perf_counter()
@@ -195,12 +263,16 @@ class FPGA:
         if self.poisoned:
             raise RuntimeError('FPGA session failed; do not continue after timeout')
         x = np.asarray(x).reshape(chin)
+        if self.native_io:
+            if load_bn:self.upload(identity_bn(chout,bn_multiplier),bn_addr)
+            index,graph=self.graphs[f'qwen36_linear_{chin}_{chout}']
+            return self._native_graph(index,x,[weight_addr,bn_addr],input_addr,[output_addr],[chout])[0]
         self.upload(pack_feature(x), input_addr)
         if load_bn:
             self.upload(identity_bn(chout, bn_multiplier), bn_addr)
         # Clear output to expose omitted writes, not stale previous results.
         bytes_out = ((chout + 511) // 512) * 32
-        self.upload(np.zeros((PORTS, bytes_out), dtype=np.uint8), output_addr)
+        if self.debug_clear:self.upload(np.zeros((PORTS, bytes_out), dtype=np.uint8), output_addr)
         start = time.perf_counter()
         index, graph = self.graphs[f'qwen36_linear_{chin}_{chout}']
         parameters = (C.c_uint64 * 2)(weight_addr, bn_addr)

@@ -14,8 +14,8 @@ ROOT=Path(__file__).resolve().parents[1]
 
 
 class Decoder:
-    def __init__(self,assets,linear,layers=None,max_tokens=2048):
-        self.assets,self.linear=assets,linear
+    def __init__(self,assets,linear,layers=None,max_tokens=2048,fused_experts=False):
+        self.assets,self.linear=assets,linear;self.fused_experts=fused_experts
         self.layers=list(range(40)) if layers is None else list(layers)
         manifest=json.loads((ROOT/'generated/model_manifest.json').read_text())
         if manifest['config']!=assets.config:raise ValueError('Header/asset configuration mismatch')
@@ -28,6 +28,7 @@ class Decoder:
         self.position=0;self.last_routes={}
 
     def expert(self,hidden,prefix):
+        if self.fused_experts:return self.linear.expert_fused(hidden,prefix)
         gate,up=self.linear.group('qwen36_moe_gate_up',hidden,
                                   [(prefix+'.gate_proj',2048,512),(prefix+'.up_proj',2048,512)])
         return self.linear(prefix+'.down_proj',silu(gate)*up,512,2048)
@@ -114,6 +115,11 @@ class Decoder:
             if callback:callback(layer,hidden,self.last_routes[layer])
         self.position+=1;self.stats['tokens']+=1
         return hidden
+
+    def lm_token(self,hidden,read_logits=False):
+        normalized=rms_norm(hidden,self.assets.norm('model.norm',2048)).astype(np.float16)
+        if hasattr(self.linear,'argmax'):return self.linear.argmax(normalized,read_logits)
+        logits=self.lm_head(hidden);return int(np.argmax(logits)),logits
 
     def lm_head(self,hidden):
         normalized=rms_norm(hidden,self.assets.norm('model.norm',2048)).astype(np.float16)

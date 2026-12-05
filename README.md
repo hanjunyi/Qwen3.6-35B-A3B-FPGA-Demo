@@ -7,7 +7,7 @@
 
 已经包含：本地 backend.build 头文件、FPGA HAL、CPU GDN/attention、全部文本量化打包权重、norm、BF16 embedding、GDN参数和tokenizer。没有指向旧工程的运行期symlink。
 
-迁移时复制整个本工程，必须保留 `assets/`、`generated/`、`runtime/`、`tools/`。可排除 `archive/`、`packed/`（旧原型缓存）、`build/`、`runs/`、`evidence/`。目标机器重新build。
+迁移需保留 `assets/`、`generated/`、`generated_opt/`、`runtime/`、`tools/`；可排除 `.git/`、`archive/`、`packed/`（旧原型缓存）、`build/`、`runs/`、`evidence/`。Git不包含assets，需单独复制部署数据。目标机器重新build。
 
 `assets/weights`约16.9GiB（31,141矩阵）；embedding约970MiB；新增 `assets/experts_packed` 为按层索引的专家SSD存储，约15.9GiB。当前保留矩阵文件供CPU对拍，部署需包含两者，不是只复制源码。
 
@@ -71,6 +71,38 @@ CLI和`PERFORMANCE.txt`分别打印prefill、decode速度和耗时，均三位�
 
 详细分工、数据量、验收与限制见 **MOE_OPTIMIZATIONS.md**。
 
+## 方案A提速（本地未提交）
+
+方案B已归档并回退A。分析见 `SCHEME_B_PERFORMANCE_ANALYSIS.md`；逐项优化/计时/对拍见 `A_OPTIMIZATION_LOG.md`。
+
+默认使用C++32port DMA/FP16pack，取消逐输出清零，LMhead连续执行读取硬件R40argmax。`--python-io`保留原DMA诊断路径；`--debug-clear`启用输出清零；`--full-logits`保留CPUargmax和top5诊断（正常硬件argmax没有读取top5）。
+
+`--expert-slots N`表示**每个decoder层保留N个完整routed专家缓存槽**，不是每token执行N个专家。每token仍top8，shared expert另行常驻。默认24、当前预算最大86；40层各有独立配额，另留8个全局staging槽。超预算明确拒绝。`--cache-policy lru|lfu|window_lfu|decay_lfu`、`--cache-horizon`可配置。
+
+### FPGA正在被其他进程使用
+
+`BlockingIOError: [Errno 11]`若发生在flock阶段，表示另一任务持有xdma0锁，尚未运行NPU，也与专家槽数无关。已改为显示内核真实持锁PID/命令，不使用锁文件内可能陈旧的PID判断。
+
+可用 `--fpga-wait-seconds 600` 最多等600秒；默认0立即报告占用。如果旧Qwen3程序持续重复测试，新Demo可能一直拿不到锁，需要先让该任务正常结束。不要删除 `/tmp/moe_flow_xdma0.lock` 或绕过互斥，否则两个独立锁inode可能允许同时访问板卡。
+
+示例（使用新输出目录）：
+```bash
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/generate.py \
+  --backend fpga --expert-slots 86 --cache-policy decay_lfu --fpga-wait-seconds 600 \
+  --prompt '你好，请用一句话介绍自己。' --max-new-tokens 64 --output runs/junyi-a-opt-1
+```
+
+已失败的run目录保留错误记录，不会覆盖。重新运行请选择新的输出目录。
+
+安全推荐验证：
+```bash
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/generate.py --backend fpga --expert-slots 86 --prompt '你好，请用一句话介绍自己。' --max-new-tokens 8 --output runs/my_safe_a
+```
+
+可选 `--fused-experts` 把gate/up->SiLU->mul->down串联NPU，使用分段SiLU近似，有限对拍通过但不默认开启。最终100usguard测得安全24cachedecode0.547TPS、安全86cache0.637TPS、fused86cache0.867TPS。三组短聊天8ID一致，不是广泛精度保证，不承诺旧3TPS。
+
+新增nativeFP16和cachecapacity单元测试、hardwareargmax/fusedexpert微测试及native/Python exact对拍工具。首次短guard对拍失败保留；加长guard后15case逐位一致。
+
 ## 验证
 
 ```bash
@@ -94,7 +126,7 @@ OPENBLAS_NUM_THREADS=1 python3 -I tools/compare_layers.py \
 - 四层第二token layer3仍约13.17% relative-L2，超过10%门槛，且一个route expert不同。**失败保留，精度未全通过。**
 - 原始token smoke历史差异未解决。
 - MoE优化已补齐并测试：shared/non-routed常驻、完整专家cache、decay-LFU/staging、preadv/DMA合并、buffer复用、grouped prefill。NPU单次子图仍token=1，未实现batch MVM或异步预取；短聊天不是长序列/广泛质量验收。
-- 方案B/C尚未开始。
+- 方案B试验已归档并回退A；方案C未启动。新的A优化未提交，等待用户验证。
 
 原LayerGraph实现、旧产物及旧测试证据保存在archive/evidence/runs，正式build不引用。不要将归档中的说明当成当前部署步骤。
 

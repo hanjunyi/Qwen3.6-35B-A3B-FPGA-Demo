@@ -21,13 +21,22 @@ def main():
     p.add_argument('--backend',choices=['cpu','fpga'],default='fpga')
     p.add_argument('--prompt',default='你好，请简单介绍你自己。')
     p.add_argument('--ids');p.add_argument('--max-new-tokens',type=int,default=8)
-    p.add_argument('--expert-slots',type=int,default=24)
+    p.add_argument('--expert-slots',type=int,default=24,
+                   help='Complete routed expert cache slots PER LAYER; Top8 execution is unchanged')
+    p.add_argument('--fpga-wait-seconds',type=float,default=0,
+                   help='Wait up to this many seconds for another FPGA job (0: fail immediately)')
     p.add_argument('--cache-policy',choices=['lru','lfu','window_lfu','decay_lfu'],default='decay_lfu')
     p.add_argument('--cache-horizon',type=int,default=16)
     p.add_argument('--prefill-chunk',type=int,default=32)
     p.add_argument('--serial-prefill',action='store_true',help='Reference token-serial path instead of expert grouping')
+    p.add_argument('--python-io',action='store_true',help='Diagnostic original Python DMA path')
+    p.add_argument('--full-logits',action='store_true',help='Read all logits for diagnostics instead of native hardware argmax')
+    p.add_argument('--fused-experts',action='store_true',help='Experimental NPU SiLU/mul/down expert chain; requires accuracy validation')
+    p.add_argument('--debug-clear',action='store_true',help='Clear all outputs before execution (diagnostic only)')
     p.add_argument('--output',required=True)
     args=p.parse_args()
+    if args.fused_experts and (args.backend!='fpga' or args.python_io):
+        raise ValueError('--fused-experts requires FPGA native I/O')
     if not 1<=args.max_new_tokens<=256 or not 1<=args.prefill_chunk<=128:raise ValueError('Invalid token/chunk limit')
     output=Path(args.output)
     if output.exists():raise FileExistsError(output)
@@ -47,10 +56,14 @@ def main():
     try:
         setup=time.perf_counter()
         if args.backend=='fpga':
-            board=FPGA();provider=FPGALinear(assets,board,args.expert_slots,args.cache_policy,args.cache_horizon)
+            board=FPGA(native_io=not args.python_io,debug_clear=args.debug_clear,wait_seconds=args.fpga_wait_seconds);provider=FPGALinear(assets,board,args.expert_slots,args.cache_policy,args.cache_horizon)
+            report['optimization']={'native_io':not args.python_io,'debug_clear':args.debug_clear,
+                                    'hardware_argmax':not args.python_io and not args.full_logits,
+                                    'fused_experts':args.fused_experts}
+            print(f'HBM CACHE: {args.expert_slots}/{provider.max_slots} slots/layer, policy={args.cache_policy}, shared experts resident',flush=True)
             report['hbm_layout']=provider.layout
         else:provider=CPULinear(assets)
-        model=Decoder(assets,provider);report['setup_s']=time.perf_counter()-setup
+        model=Decoder(assets,provider,fused_experts=args.fused_experts);report['setup_s']=time.perf_counter()-setup
         print(f'SETUP: {report["setup_s"]:.3f} s (resident/shared weights and cache preparation)',flush=True)
         prefill=time.perf_counter();done=0
         for first in range(0,len(ids),args.prefill_chunk):
@@ -72,12 +85,16 @@ def main():
             if step:
                 if board:provider.cache.phase='decode';provider.cache.position=model.position
                 hidden=model.step_hidden(report['generated_ids'][-1])
-            logits=model.lm_head(hidden);token=int(np.argmax(logits));elapsed=time.perf_counter()-tick
+            if board and board.native_io and not args.full_logits:
+                token,logits=model.lm_token(hidden,False)
+            else:
+                logits=model.lm_head(hidden);token=int(np.argmax(logits))
+            elapsed=time.perf_counter()-tick
             if step:decode_times.append(elapsed)
             else:report['first_token_head_s']=elapsed;report['ttft_s']=time.perf_counter()-request
             report['generated_ids'].append(token)
             report['steps'].append({'step':step,'id':token,'seconds':elapsed,'tokens_per_s':1/elapsed,
-                                    'top5':np.argsort(-logits)[:5].tolist()})
+                                    'top5':np.argsort(-logits)[:5].tolist() if logits is not None else None})
             report['text']=tokenizer.decode(report['generated_ids'],skip_special_tokens=True)
             if step:print(f'DECODE {step}: {elapsed:.3f} s/token, {1/elapsed:.3f} tokens/s; id={token}',flush=True)
             else:print(f'FIRST TOKEN: head={elapsed:.3f} s, TTFT={report["ttft_s"]:.3f} s; id={token}',flush=True)
@@ -103,4 +120,10 @@ def main():
         if provider:provider.close()
         if board:board.close()
 
-if __name__=='__main__':main()
+if __name__=='__main__':
+    from runtime.fpga_lock import FPGAInUseError
+    try:
+        main()
+    except FPGAInUseError as exc:
+        print(str(exc),file=sys.stderr,flush=True)
+        raise SystemExit(2)
