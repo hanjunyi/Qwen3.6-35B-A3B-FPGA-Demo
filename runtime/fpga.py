@@ -41,6 +41,9 @@ class FPGA:
         self.lib.q36_expert_native.argtypes=[C.c_void_p,C.c_void_p,C.POINTER(C.c_float),C.POINTER(C.c_uint64),
             C.c_uint64,C.c_uint64,C.POINTER(C.c_float)]
         self.lib.q36_expert_native.restype=C.c_int
+        self.lib.q36_c1_fused_io.argtypes=[C.c_void_p,C.c_void_p,C.POINTER(C.c_float),C.POINTER(C.c_float),
+            C.POINTER(C.c_float),C.POINTER(C.c_uint64),C.POINTER(C.c_float)]
+        self.lib.q36_c1_fused_io.restype=C.c_int
         import json
         self.manifest = json.loads((ROOT / 'generated/model_manifest.json').read_text())
         self.graphs = {g['name']: (i, g) for i, g in enumerate(self.manifest['subgraphs'])}
@@ -223,6 +226,16 @@ class FPGA:
         if not np.isfinite(result).all():self.poisoned=True;raise ValueError('Nonfinite fused expert')
         self.stats['mvms']+=3
         self.stats['fused_expert_calls']=self.stats.get('fused_expert_calls',0)+1
+        return result
+
+    def c1_fused(self,y,z,correction,parameters):
+        arrays=[np.ascontiguousarray(x,dtype=np.float32).reshape(32,512) for x in (y,z,correction)]
+        result=np.empty(2048,dtype=np.float32)
+        self._record_native(lambda:self.lib.q36_c1_fused_io(self.handle,self.io_handle,
+            *(a.ctypes.data_as(C.POINTER(C.c_float)) for a in arrays),
+            (C.c_uint64*len(parameters))(*parameters),result.ctypes.data_as(C.POINTER(C.c_float))))
+        self.stats['c1_fused_calls']=self.stats.get('c1_fused_calls',0)+1
+        if not np.isfinite(result).all():self.poisoned=True;raise ValueError('Nonfinite C1 fused output')
         return result
 
     def run_graph(self, name, x, parameter_addresses):

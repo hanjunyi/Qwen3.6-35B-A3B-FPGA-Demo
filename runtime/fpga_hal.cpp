@@ -54,6 +54,9 @@ static int DDR_Write_bin(HANDLE&, const char*, uint64_t, uint64_t) {
 }
 #include "../generated/runtime_bindings.h"
 #include "../generated_opt/optimized_subgraphs.h"
+#include "../generated_c1/bindings_c1.h"
+#include "../generated_c1/bindings_c1_fused.h"
+#include "../generated_c/bindings_c.h"
 
 extern "C" const char* q36_error() { return error.c_str(); }
 extern "C" HANDLE q36_open(const char* device, uint64_t timeout_ms) {
@@ -82,3 +85,7 @@ extern "C" int q36_graph(HANDLE h, int graph, const uint64_t* parameters,
 }
 #include "native_io.inc"
 #include "optimized_io.inc"
+#include "c1_api.inc"
+#include "c1_native_io.inc"
+#include "c_state_io.inc"
+#include "c_numeric_api.inc"

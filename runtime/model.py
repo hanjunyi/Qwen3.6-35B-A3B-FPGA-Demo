@@ -14,14 +14,52 @@ ROOT=Path(__file__).resolve().parents[1]
 
 
 class Decoder:
-    def __init__(self,assets,linear,layers=None,max_tokens=2048,fused_experts=False):
+    def __init__(self,assets,linear,layers=None,max_tokens=2048,fused_experts=False,gdn_backend='numpy'):
         self.assets,self.linear=assets,linear;self.fused_experts=fused_experts
+        if gdn_backend not in ('numpy','cpp','c1','c1-fused','c-hybrid','c-full'):raise ValueError('Unsupported GDN backend')
+        self.gdn_backend=gdn_backend
         self.layers=list(range(40)) if layers is None else list(layers)
         manifest=json.loads((ROOT/'generated/model_manifest.json').read_text())
         if manifest['config']!=assets.config:raise ValueError('Header/asset configuration mismatch')
-        self.mixers={l:(assets.gdn(l) if assets.config['layer_types'][l]=='linear_attention'
-                       else assets.attention(l,max_tokens)) for l in self.layers}
+        if len(self.layers)!=len(set(self.layers)) or any(not 0<=l<40 for l in self.layers):
+            raise ValueError('Decoder layers must be distinct valid IDs')
+        self.mixers={}
+        try:
+            self._create_mixers(assets,linear,max_tokens,gdn_backend)
+        except BaseException:
+            self.close()
+            raise
         self.position=0;self.last_routes={};self.stats={'cpu_math_s':0.,'tokens':0}
+
+    def _create_mixers(self,assets,linear,max_tokens,gdn_backend):
+        for layer in self.layers:
+            if assets.config['layer_types'][layer]!='linear_attention':
+                self.mixers[layer]=assets.attention(layer,max_tokens)
+            elif gdn_backend=='numpy':self.mixers[layer]=assets.gdn(layer)
+            else:
+                p=f'block{layer:02d}.linear_attn'
+                args=(assets.dequant(p+'.conv1d',4,8192),assets.params[f'layer{layer}.A_log'],
+                      assets.params[f'layer{layer}.dt_bias'],assets.norm(p+'.norm',128))
+                if gdn_backend=='cpp':
+                    from runtime.cpp_math import NativeGDN
+                    self.mixers[layer]=NativeGDN(*args)
+                elif gdn_backend in ('c-hybrid','c-full'):
+                    if not hasattr(linear,'board'):raise ValueError('C device backend requires FPGA')
+                    if gdn_backend=='c-full':
+                        from runtime.c_full import FullDeviceGDN
+                        implementation=FullDeviceGDN
+                    else:
+                        from runtime.c_state import DeviceGDN
+                        implementation=DeviceGDN
+                    self.mixers[layer]=implementation(linear,layer,*args)
+                else:
+                    if not hasattr(linear,'board'):raise ValueError('C1 requires FPGA backend')
+                    from runtime.c1_math import C1GDN
+                    self.mixers[layer]=C1GDN(linear.board,layer,*args,provider=linear if gdn_backend=='c1-fused' else None)
+
+    def close(self):
+        for mixer in self.mixers.values():
+            if hasattr(mixer,'close'):mixer.close()
 
     def reset(self):
         for mixer in self.mixers.values():mixer.reset()
@@ -40,9 +78,16 @@ class Decoder:
             qkv,z,a,b=self.linear.group('qwen36_gdn_projection',normalized,
                 [(p+'.linear_attn.in_proj_qkv',2048,8192),(p+'.linear_attn.in_proj_z',2048,4096),
                  (p+'.linear_attn.in_proj_a',2048,32),(p+'.linear_attn.in_proj_b',2048,32)])
-            tick=time.perf_counter();context=self.mixers[layer].step(qkv,z,a,b)
-            self.stats['cpu_math_s']+=time.perf_counter()-tick
-            attention=self.linear(p+'.linear_attn.out_proj',context,4096,2048)
+            tick=time.perf_counter()
+            if self.gdn_backend=='c1-fused':
+                attention=self.mixers[layer].step_attention(qkv,z,a,b)
+                self.stats['mixed_gdn_s']=self.stats.get('mixed_gdn_s',0.)+time.perf_counter()-tick
+            else:
+                context=self.mixers[layer].step(qkv,z,a,b)
+                elapsed=time.perf_counter()-tick
+                key='gdn_device_s' if self.gdn_backend in ('c-full','c-hybrid','c1') else 'cpu_math_s'
+                self.stats[key]=self.stats.get(key,0.)+elapsed
+                attention=self.linear(p+'.linear_attn.out_proj',context,4096,2048)
         else:
             q,k,v=self.linear.group('qwen36_full_attention_projection',normalized,
                 [(p+'.self_attn.q_proj',2048,8192),(p+'.self_attn.k_proj',2048,512),(p+'.self_attn.v_proj',2048,512)])
@@ -75,9 +120,16 @@ class Decoder:
                     qkv,z,a,b=self.linear.group('qwen36_gdn_projection',x,
                         [(p+'.linear_attn.in_proj_qkv',2048,8192),(p+'.linear_attn.in_proj_z',2048,4096),
                          (p+'.linear_attn.in_proj_a',2048,32),(p+'.linear_attn.in_proj_b',2048,32)])
-                    tick=time.perf_counter();context=self.mixers[layer].step(qkv,z,a,b)
-                    self.stats['cpu_math_s']+=time.perf_counter()-tick
-                    attention.append(self.linear(p+'.linear_attn.out_proj',context,4096,2048))
+                    tick=time.perf_counter()
+                    if self.gdn_backend=='c1-fused':
+                        attention.append(self.mixers[layer].step_attention(qkv,z,a,b))
+                        self.stats['mixed_gdn_s']=self.stats.get('mixed_gdn_s',0.)+time.perf_counter()-tick
+                    else:
+                        context=self.mixers[layer].step(qkv,z,a,b)
+                        elapsed=time.perf_counter()-tick
+                        key='gdn_device_s' if self.gdn_backend in ('c-full','c-hybrid','c1') else 'cpu_math_s'
+                        self.stats[key]=self.stats.get(key,0.)+elapsed
+                        attention.append(self.linear(p+'.linear_attn.out_proj',context,4096,2048))
                 else:
                     q,k,v=self.linear.group('qwen36_full_attention_projection',x,
                         [(p+'.self_attn.q_proj',2048,8192),(p+'.self_attn.k_proj',2048,512),(p+'.self_attn.v_proj',2048,512)])

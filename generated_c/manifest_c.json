@@ -1,0 +1,487 @@
+{
+  "created_by": "hanjunyi",
+  "schema": "q36-c-hybrid-v1",
+  "graphs": [
+    {
+      "name": "q36_c_recurrence",
+      "sha256": "263500d873d6fc5fe2b6ea009fe91af9fb06603f18db57a0a407fa6b32f4a4c9",
+      "inputs": [
+        {
+          "name": "state",
+          "symbol": "hbm0",
+          "shape": [
+            1,
+            128,
+            128
+          ],
+          "address": 0,
+          "bytes_per_port": 4096
+        },
+        {
+          "name": "alpha",
+          "symbol": "hbm1",
+          "shape": [
+            1,
+            128,
+            128
+          ],
+          "address": 4096,
+          "bytes_per_port": 4096
+        },
+        {
+          "name": "key_column",
+          "symbol": "hbm2",
+          "shape": [
+            1,
+            128,
+            1
+          ],
+          "address": 8192,
+          "bytes_per_port": 4096
+        },
+        {
+          "name": "value",
+          "symbol": "hbm3",
+          "shape": [
+            1,
+            1,
+            128
+          ],
+          "address": 12288,
+          "bytes_per_port": 32
+        },
+        {
+          "name": "key",
+          "symbol": "hbm4",
+          "shape": [
+            1,
+            1,
+            128
+          ],
+          "address": 12320,
+          "bytes_per_port": 32
+        },
+        {
+          "name": "beta",
+          "symbol": "hbm5",
+          "shape": [
+            1,
+            1,
+            128
+          ],
+          "address": 12352,
+          "bytes_per_port": 32
+        },
+        {
+          "name": "query",
+          "symbol": "hbm6",
+          "shape": [
+            1,
+            1,
+            128
+          ],
+          "address": 12384,
+          "bytes_per_port": 32
+        }
+      ],
+      "constants": [],
+      "outputs": [
+        {
+          "name": "output_0",
+          "symbol": "runtime4",
+          "shape": [
+            1,
+            128,
+            128
+          ],
+          "address": 249569344,
+          "bytes_per_port": 4096
+        },
+        {
+          "name": "output_1",
+          "symbol": "runtime2",
+          "shape": [
+            1,
+            1,
+            128
+          ],
+          "address": 249565216,
+          "bytes_per_port": 32
+        }
+      ]
+    },
+    {
+      "name": "q36_c_conv4",
+      "sha256": "051dd4fd000ce5e3944798590b47a5d7c25adfb8bb27106d2b49173a57c2e359",
+      "inputs": [
+        {
+          "name": "hist0",
+          "symbol": "hbm0",
+          "shape": [
+            1,
+            1,
+            8192
+          ],
+          "address": 0,
+          "bytes_per_port": 512
+        },
+        {
+          "name": "hist1",
+          "symbol": "hbm2",
+          "shape": [
+            1,
+            1,
+            8192
+          ],
+          "address": 1024,
+          "bytes_per_port": 512
+        },
+        {
+          "name": "hist2",
+          "symbol": "hbm4",
+          "shape": [
+            1,
+            1,
+            8192
+          ],
+          "address": 2048,
+          "bytes_per_port": 512
+        },
+        {
+          "name": "raw",
+          "symbol": "hbm6",
+          "shape": [
+            1,
+            1,
+            8192
+          ],
+          "address": 3072,
+          "bytes_per_port": 512
+        }
+      ],
+      "constants": [
+        {
+          "name": "tap0",
+          "symbol": "hbm1",
+          "shape": [
+            1,
+            1,
+            8192
+          ],
+          "address": 512,
+          "bytes_per_port": 512
+        },
+        {
+          "name": "tap1",
+          "symbol": "hbm3",
+          "shape": [
+            1,
+            1,
+            8192
+          ],
+          "address": 1536,
+          "bytes_per_port": 512
+        },
+        {
+          "name": "tap2",
+          "symbol": "hbm5",
+          "shape": [
+            1,
+            1,
+            8192
+          ],
+          "address": 2560,
+          "bytes_per_port": 512
+        },
+        {
+          "name": "tap3",
+          "symbol": "hbm7",
+          "shape": [
+            1,
+            1,
+            8192
+          ],
+          "address": 3584,
+          "bytes_per_port": 512
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output",
+          "symbol": "runtime0",
+          "shape": [
+            1,
+            1,
+            8192
+          ],
+          "address": 249561088,
+          "bytes_per_port": 512
+        }
+      ]
+    },
+    {
+      "name": "q36_c_l2norm",
+      "sha256": "0dfb88ae613473c0a78d61254c056c431d6dd782c0afca0a7b18247ed4fbf7f1",
+      "inputs": [
+        {
+          "name": "qk_augmented",
+          "symbol": "hbm0",
+          "shape": [
+            1,
+            32,
+            512
+          ],
+          "address": 0,
+          "bytes_per_port": 1024
+        }
+      ],
+      "constants": [
+        {
+          "name": "l2_gain",
+          "symbol": "hbm1",
+          "shape": [
+            1024
+          ],
+          "address": 1024,
+          "bytes_per_port": 64
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output",
+          "symbol": "runtime0",
+          "shape": [
+            1,
+            32,
+            512
+          ],
+          "address": 249561088,
+          "bytes_per_port": 1024
+        }
+      ]
+    },
+    {
+      "name": "q36_c_activate",
+      "sha256": "df5575239973d2d76e737e877d050e5bf0b33ab2ed04b9b49492cf24b5116805",
+      "inputs": [
+        {
+          "name": "x",
+          "symbol": "hbm0",
+          "shape": [
+            1,
+            1,
+            8192
+          ],
+          "address": 0,
+          "bytes_per_port": 512
+        }
+      ],
+      "constants": [
+        {
+          "name": "lut",
+          "symbol": "hbm1",
+          "shape": [
+            1536
+          ],
+          "address": 512,
+          "bytes_per_port": 128
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output",
+          "symbol": "runtime1",
+          "shape": [
+            1,
+            1,
+            8192
+          ],
+          "address": 249561600,
+          "bytes_per_port": 512
+        }
+      ]
+    },
+    {
+      "name": "q36_c_gates",
+      "sha256": "48d7ec0850a8684b0259812ca5ac7e31634f1cd18ab82160b7fa5cbf6881dd9d",
+      "inputs": [
+        {
+          "name": "a",
+          "symbol": "hbm0",
+          "shape": [
+            1,
+            1,
+            32
+          ],
+          "address": 0,
+          "bytes_per_port": 32
+        },
+        {
+          "name": "b",
+          "symbol": "hbm5",
+          "shape": [
+            1,
+            1,
+            32
+          ],
+          "address": 352,
+          "bytes_per_port": 32
+        }
+      ],
+      "constants": [
+        {
+          "name": "dt",
+          "symbol": "hbm1",
+          "shape": [
+            1,
+            1,
+            32
+          ],
+          "address": 32,
+          "bytes_per_port": 32
+        },
+        {
+          "name": "softplus",
+          "symbol": "hbm2",
+          "shape": [
+            1536
+          ],
+          "address": 64,
+          "bytes_per_port": 128
+        },
+        {
+          "name": "negative_rate",
+          "symbol": "hbm3",
+          "shape": [
+            1,
+            1,
+            32
+          ],
+          "address": 192,
+          "bytes_per_port": 32
+        },
+        {
+          "name": "exp",
+          "symbol": "hbm4",
+          "shape": [
+            1536
+          ],
+          "address": 224,
+          "bytes_per_port": 128
+        },
+        {
+          "name": "sigmoid",
+          "symbol": "hbm6",
+          "shape": [
+            1536
+          ],
+          "address": 384,
+          "bytes_per_port": 128
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output_0",
+          "symbol": "runtime1",
+          "shape": [
+            1,
+            1,
+            32
+          ],
+          "address": 249561120,
+          "bytes_per_port": 32
+        },
+        {
+          "name": "output_1",
+          "symbol": "runtime0",
+          "shape": [
+            1,
+            1,
+            32
+          ],
+          "address": 249561088,
+          "bytes_per_port": 32
+        }
+      ]
+    },
+    {
+      "name": "q36_c_gated_norm",
+      "sha256": "c815660f7af30fb17099dd1e3e5f950a02f0f62e0d54ea2d491c71edebee5655",
+      "inputs": [
+        {
+          "name": "y_augmented",
+          "symbol": "hbm0",
+          "shape": [
+            1,
+            32,
+            512
+          ],
+          "address": 0,
+          "bytes_per_port": 1024
+        },
+        {
+          "name": "z",
+          "symbol": "hbm2",
+          "shape": [
+            1,
+            32,
+            512
+          ],
+          "address": 1088,
+          "bytes_per_port": 1024
+        }
+      ],
+      "constants": [
+        {
+          "name": "norm",
+          "symbol": "hbm1",
+          "shape": [
+            1024
+          ],
+          "address": 1024,
+          "bytes_per_port": 64
+        },
+        {
+          "name": "silu",
+          "symbol": "hbm3",
+          "shape": [
+            1536
+          ],
+          "address": 2112,
+          "bytes_per_port": 128
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output",
+          "symbol": "runtime1",
+          "shape": [
+            1,
+            32,
+            512
+          ],
+          "address": 249562112,
+          "bytes_per_port": 1024
+        }
+      ]
+    }
+  ],
+  "modes": {
+    "c-hybrid": {
+      "device": "conv4 and full recurrent arithmetic",
+      "cpu": "SiLU,L2Norm,gates,gated norm"
+    },
+    "c-full": {
+      "device": "conv4,SiLU,L2Norm,gates,recurrent arithmetic,gated norm",
+      "host": "packing,head mapping,power-of-two range scaling,dispatch; intermediate boundaries still cross host"
+    }
+  },
+  "approximate": true,
+  "device_state": "FP16 scaled1024, doublebuffer",
+  "state_region": {
+    "base": 251658240,
+    "layer_stride": 270336,
+    "layers": 40
+  },
+  "pipeline": "adr -> infer_type -> backend.build"
+}

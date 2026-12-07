@@ -26,5 +26,13 @@ QWEN36_CPU可指定核号；默认CPU14，不存在则首个可用核。
 
 正式执行使用dlavm backend.build子图头的model_run，CPU连接GDN/attention/route边界。
 没有LayerGraph、JSON节点解释器或callback调度依赖。
-短聊天8token与量化CPU参考一致，但四层精度用例仍失败；方案B/C未做。
+A已由用户验证并提交；B归档。完整C的GDN算术路径已实现，未提交，精度/速度升级未验收。
+C验证：
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/generate.py --backend fpga --gdn-backend c-full --expert-slots 86 --fpga-wait-seconds 120 --prompt '你好，请用一句话介绍自己。' --max-new-tokens 64 --output runs/my_full_c
+
+默认不加--gdn-backend仍为A（numpy）；cpp是CPU GDN C++对照，c-hybrid是精确CPU非线性+设备conv/state。
+C仍有host布局/范围缩放和图间传输，不是单一全设备融合内核；状态FP16/激活近似，没有静默CPU回退。
+C长生成正常EOS但与A文本/ID不同，decode约0.306TPS，比A慢；严格真实输入state门槛失败。
+部署还需保留generated_opt/、generated_c/、generated_c1/和新runtime源代码，目标机器重新build。
+完整分工、失败证据和一次性验证见C_DEVELOPMENT_LOG.md；本轮不commit/push。
 测试、资产准备和限制见README.md；进度与证据见PROGRESS.md、evidence/。

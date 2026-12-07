@@ -26,8 +26,9 @@ class CPULinear:
 
 
 class FPGALinear:
-    def __init__(self,assets,board,slots=24,policy='decay_lfu',horizon=16):
+    def __init__(self,assets,board,slots=24,policy='decay_lfu',horizon=16,c1_fused=False):
         self.assets,self.board=assets,board;self.resident={};self.bn={};self.active={}
+        self.c1_fused=c1_fused;self.c1_expanded={}
         self.stats={'calls':0,'resident_bytes':0,'resident_load_s':0.,'subgraphs':0}
         cursor=0x00100000
         # Routed experts alone are evictable. Shared experts, router and complete
@@ -36,6 +37,14 @@ class FPGALinear:
             if '.experts.' in name or '.conv1d' in name or '.shared_expert_gate' in name:continue
             cursor=(cursor+4095)//4096*4096;self.resident[name]=cursor
             cursor+=info['bytes_per_port']
+        if c1_fused:
+            from runtime.layout import packed_weight_bytes
+            for layer,kind in enumerate(assets.config['layer_types']):
+                if kind!='linear_attention':continue
+                name=f'block{layer:02d}.linear_attn.out_proj'
+                cursor=(cursor+4095)//4096*4096
+                self.c1_expanded[name]=cursor
+                cursor+=packed_weight_bytes(2048,16384)
         cache_base=(cursor+4095)//4096*4096
         expert_bytes=sum(assets.manifest['weights']['block00.mlp.experts.0.'+p]['bytes_per_port']
                          for p in ['gate_proj','up_proj','down_proj'])
@@ -49,6 +58,33 @@ class FPGALinear:
             for name,address in self.resident.items():
                 info=assets.manifest['weights'][name];packed=assets.packed(name,info['chin'],info['chout'])
                 self.board.upload(packed,address);self.stats['resident_bytes']+=packed.nbytes
+            if c1_fused:
+                from runtime.layout import pack_weight
+                from pathlib import Path
+                derived=assets.root/'derived_c1';derived.mkdir(exist_ok=True)
+                for name,address in self.c1_expanded.items():
+                    file=derived/(name+'.expanded.hbm.bin')
+                    metadata=file.with_suffix('.json')
+                    import json
+                    source=assets.root/assets.manifest['weights'][name]['path']
+                    signature={'created_by':'hanjunyi','format':'c1-head128-to512-v1',
+                               'source_record':assets.manifest['weights'][name],
+                               'source_bytes':source.stat().st_size,'source_mtime_ns':source.stat().st_mtime_ns}
+                    size=540672
+                    valid_metadata=metadata.exists() and json.loads(metadata.read_text())==signature
+                    if not file.exists() or file.stat().st_size!=32*size or not valid_metadata:
+                        q,s=assets.source(name,4096,2048)
+                        expanded=np.zeros((2048,16384),dtype=np.int8)
+                        scales=np.zeros((2048,128),dtype=np.float16)
+                        for h in range(32):
+                            expanded[:,h*512:h*512+128]=q[:,h*128:(h+1)*128]
+                            scales[:,h*4]=s[:,h]
+                        temporary=file.with_suffix('.tmp')
+                        pack_weight(expanded,scales).tofile(temporary)
+                        temporary.replace(file)
+                        metadata.write_text(json.dumps(signature,indent=2)+'\n')
+                    packed=np.memmap(file,dtype=np.uint8,mode='r',shape=(32,size))
+                    self.board.upload(packed,address);self.stats['resident_bytes']+=packed.nbytes
         except BaseException:self.cache.close();raise
         self.stats['resident_load_s']=time.perf_counter()-tick
         self.layout={'resident_start':0x00100000,'resident_end':cursor,'expert_cache_base':cache_base,

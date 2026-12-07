@@ -7,7 +7,7 @@
 
 已经包含：本地 backend.build 头文件、FPGA HAL、CPU GDN/attention、全部文本量化打包权重、norm、BF16 embedding、GDN参数和tokenizer。没有指向旧工程的运行期symlink。
 
-迁移需保留 `assets/`、`generated/`、`generated_opt/`、`runtime/`、`tools/`；可排除 `.git/`、`archive/`、`packed/`（旧原型缓存）、`build/`、`runs/`、`evidence/`。Git不包含assets，需单独复制部署数据。目标机器重新build。
+迁移需保留 `assets/`、`generated/`、`generated_opt/`、`generated_c/`、`generated_c1/`、`runtime/`、`tools/`；可排除 `.git/`、`archive/`、`packed/`（旧原型缓存）、`build/`、`runs/`、`evidence/`。Git不包含assets，需单独复制部署数据。目标机器重新build。
 
 `assets/weights`约16.9GiB（31,141矩阵）；embedding约970MiB；新增 `assets/experts_packed` 为按层索引的专家SSD存储，约15.9GiB。当前保留矩阵文件供CPU对拍，部署需包含两者，不是只复制源码。
 
@@ -103,7 +103,41 @@ OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/generate.py --backend 
 
 新增nativeFP16和cachecapacity单元测试、hardwareargmax/fusedexpert微测试及native/Python exact对拍工具。首次短guard对拍失败保留；加长guard后15case逐位一致。
 
+## 完整方案C与C++对照（未提交，实验后端）
+
+用户已验证提交A（约0.662TPS）。**完整C的GDN算术执行路径已经实现，但严格真实输入精度和提速目标未通过；不替换默认A。**
+
+- `--gdn-backend numpy`：默认已验证A，CPU FP32 GDN。
+- `--gdn-backend cpp`：相同CPU FP32 GDN的C++实现，不是纯C++整网；微测较快，整网未证明显著提速。
+- `--gdn-backend c-hybrid`：NPU卷积/状态，CPU精确非线性与norm，作为数值定位对照。
+- **`--gdn-backend c-full`**：GDN卷积、SiLU、Q/K L2Norm、beta/decay、完整状态递推和gatednorm均NPU执行，FP16 HBM状态/history；host做布局、广播、幂次缩放和调度，仍有host中间传输。不静默回退CPU状态计算。
+- `c1`/`c1-fused`：早期输出门控试验保留，CPUstate；c1-fused因扩展out权重cache上限79。完整c-full当前cache上限仍86。
+
+完整C运行：
+
+```bash
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/build.py
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/generate.py \
+  --backend fpga --gdn-backend c-full --expert-slots 86 --cache-policy decay_lfu \
+  --fpga-wait-seconds 120 --prompt '你好，请用一句话介绍自己。' \
+  --max-new-tokens 64 --output runs/my_full_c
+```
+
+移除gdn-backend参数就是默认A。C32步合成sequence通过3%门槛；16个真实输入单层state最大约2.72%，未通过原0.1%state门槛，路由改变，返回FAIL；C长生成max64实际31token后EOS，与A27token不完全一致。最终运行安全检查后Cdecode约0.312TPS，A对照约0.655TPS，**当前不是性能升级**。
+
+C使用16段激活近似、epsilon常量通道、FP16状态和固定state倍率；输入越界明确报错，未实现自适应state rescale，内部MACoverflow/长上下文没有普遍保证。状态所有权、reset、headerfingerprint和同FPGAgrouped/serial回归已验证。
+
+迁移需保留Demo本地generated_c/generated_c1及新runtime源码，目标机器build，无Compiler/旧工程运行依赖。更完整的算子划分、失败证据、精度门槛和一次性验证见 **C_DEVELOPMENT_LOG.md**。用户验证前不commit/push。
+
 ## 验证
+
+完整C一键验证（会保留所有失败；当前严格真实输入项预期FAIL，整体返回非零）：
+
+```bash
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/verify_full_c.py --output runs/my_c_verification
+```
+
+加 `--skip-board` 仅运行主机/迁移检查。运行目录必须不存在。发现FPGA忙会停止后续板测；不无限重试。
 
 ```bash
 python3 -I tests/test_cpu_math.py
@@ -126,7 +160,7 @@ OPENBLAS_NUM_THREADS=1 python3 -I tools/compare_layers.py \
 - 四层第二token layer3仍约13.17% relative-L2，超过10%门槛，且一个route expert不同。**失败保留，精度未全通过。**
 - 原始token smoke历史差异未解决。
 - MoE优化已补齐并测试：shared/non-routed常驻、完整专家cache、decay-LFU/staging、preadv/DMA合并、buffer复用、grouped prefill。NPU单次子图仍token=1，未实现batch MVM或异步预取；短聊天不是长序列/广泛质量验收。
-- 方案B试验已归档并回退A；方案C未启动。新的A优化未提交，等待用户验证。
+- A已由用户验证并提交；B归档。完整C的GDN算术功能实现和端到端运行已完成，严格真实输入精度/提速未通过升级准入。新改动未提交，不替换默认A；总报告见evidence/c_full_final_report_v1.json。
 
 原LayerGraph实现、旧产物及旧测试证据保存在archive/evidence/runs，正式build不引用。不要将归档中的说明当成当前部署步骤。
 

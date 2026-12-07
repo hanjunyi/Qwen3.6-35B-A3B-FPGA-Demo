@@ -1,7 +1,7 @@
 <!-- Created by hanjunyi -->
 # Implementation progress — backend.build rebuild
 
-Updated: 2026-12-05
+Updated: 2026-12-07
 
 ## Current architecture (replaces archived LayerGraph prototype)
 
@@ -33,6 +33,18 @@ Updated: 2026-12-05
 - FourlayerCPU-vs-FPGA precision remains FAIL (~13.17% secondtokenlayer3), unchanged by optimization; not accepted as fullaccuracy.
 - Assets/experts_packed adds~15.9GiB indexedroutedcopy; include it when deploying. Prior assets/weights retained forCPUreference/residents.
 - User validated MoE, tested B, then requested revertB and optimizeA. B source/patch preserved under archive/scheme_b_20261205. No new optimization changes committed/pushed. Full MoE details in MOE_OPTIMIZATIONS.md.
+
+## Complete C arithmetic implementation (experimental; not accuracy/performance promotion)
+
+- User validated/committedA: Demo b3af1bf2, Compiler e94715b, decode~0.662TPS. All new C sources/headers/docs remain uncommitted.
+- c-full now executes GDN conv4/SiLU/L2/gates/recurrentstate/gatednorm using actual dlavm NPU graphs. CPU only lays out/scales/dispatches; intermediate graph boundaries still cross host. It is not a single all-device fused kernel.
+- State/history live in HBMdoublebanks/ring; native C++ batches32headcontrols and reads allheadoutputs once/port. No CPU state arithmetic fallback. Inputrange/sessionowner/headerfingerprint/reset guards added.
+- Finalminimax16segmentACTtable hostcontracts pass; synthetic32stepsequence maxoutputrelativeL2~2.804%,maxstate~2.040%, fixed3%gatePASS.
+- Real16tokenGDN+MoElayer maxhidden~4.961%,maxstate~2.721%, routeIDschange: strictstate0.1%gateFAIL, notrelaxed. OriginalA-vs-CPUfourlayer~13%errorunresolved.
+- Same-FPGAgrouped/serialfourlayerprefill/state/followdecode exact; resetPASS. StandaloneCcompiler/localDemodeploymentPASS.
+- Final guarded max64generation completes31tokensatEOS; differsfromA27tokenresponse. Cdecode~0.312TPS, prefill~0.302TPS; Adecode~0.655TPS, prefill~0.606TPS. No speedupgrade. DefaultAunchanged. C1/CPP/hybridretainedasdiagnostics.
+- C1historyfailednorm/layoutandtablecandidateevidencepreserved; newguardsdo not guaranteealllongcontextinternalMACsnooverflow. Fixedstate1024scalehasnoadaptiverescale.
+- CompletefunctionalGDNpathavailableforuserone-shotvalidation; accuracy/performancepromotionnotaccepted. Finalreportevidence/c_full_final_report_v1.json, fullresultsC_DEVELOPMENT_LOG.md, one-shottooltools/verify_full_c.py. Hostregression/cleanCcompilerPASS, same-devicegrouped/serial/resetPASS, inputrange/ownershipguardsPASS. Nocommit/push.
 
 ## Explicit limitations / next work
 

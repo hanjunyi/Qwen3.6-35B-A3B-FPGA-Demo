@@ -1,0 +1,104 @@
+{
+  "created_by": "hanjunyi",
+  "schema": "q36-gdn-c1-v1",
+  "graph": {
+    "name": "q36_c1_gated_norm",
+    "header": "q36_c1_gated_norm.h",
+    "sha256": "a0d023513cca60af68d46d583c09946fec1e1fcd4350498828a568374502852e",
+    "inputs": [
+      {
+        "name": "y",
+        "symbol": "hbm0",
+        "offset": 0,
+        "shape": [
+          1,
+          32,
+          512
+        ],
+        "address": 0,
+        "bytes_per_port": 1024
+      },
+      {
+        "name": "z",
+        "symbol": "hbm2",
+        "offset": 0,
+        "shape": [
+          1,
+          32,
+          512
+        ],
+        "address": 1088,
+        "bytes_per_port": 1024
+      }
+    ],
+    "outputs": [
+      {
+        "name": "output",
+        "symbol": "runtime2",
+        "offset": 0,
+        "shape": [
+          1,
+          32,
+          512
+        ],
+        "address": 234883072,
+        "bytes_per_port": 1024
+      }
+    ],
+    "parameters": [
+      {
+        "name": "gated_norm",
+        "symbol": "hbm1",
+        "offset": 0,
+        "shape": [
+          1024
+        ],
+        "address": 1024,
+        "bytes_per_port": 64
+      },
+      {
+        "name": "silu_lut",
+        "symbol": "hbm3",
+        "offset": 0,
+        "shape": [
+          1536
+        ],
+        "address": 2112,
+        "bytes_per_port": 128
+      }
+    ],
+    "storage": {
+      "hbm0": {
+        "address": 0,
+        "bytes_per_port": 1024
+      },
+      "hbm1": {
+        "address": 1024,
+        "bytes_per_port": 64
+      },
+      "hbm2": {
+        "address": 1088,
+        "bytes_per_port": 1024
+      },
+      "hbm3": {
+        "address": 2112,
+        "bytes_per_port": 128
+      },
+      "runtime0": {
+        "address": 234881024,
+        "bytes_per_port": 1024
+      },
+      "runtime1": {
+        "address": 234882048,
+        "bytes_per_port": 1024
+      },
+      "runtime2": {
+        "address": 234883072,
+        "bytes_per_port": 1024
+      }
+    }
+  },
+  "state_backend": "CPU FP32; C1 is only gated-output stage",
+  "layout": "32 rows x128 channels, each row zero-padded to512",
+  "approximation": "PiecewiseSiLU and FP16 rounding; runtime row scaling plus explicit CPU modelepsilon correction required"
+}
