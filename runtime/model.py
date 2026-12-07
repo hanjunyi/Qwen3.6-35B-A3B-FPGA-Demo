@@ -14,8 +14,12 @@ ROOT=Path(__file__).resolve().parents[1]
 
 
 class Decoder:
-    def __init__(self,assets,linear,layers=None,max_tokens=2048,fused_experts=False,gdn_backend='numpy'):
+    def __init__(self,assets,linear,layers=None,max_tokens=2048,fused_experts=False,gdn_backend='numpy',moe_backend='serial'):
         self.assets,self.linear=assets,linear;self.fused_experts=fused_experts
+        if moe_backend not in ('serial','batch'):raise ValueError('Unsupported MoE backend')
+        if moe_backend=='batch' and (fused_experts or not hasattr(linear,'expert_batch')):
+            raise ValueError('Batch MoE requires native FPGA provider and excludes approximate fused experts')
+        self.moe_backend=moe_backend
         if gdn_backend not in ('numpy','cpp','c1','c1-fused','c-hybrid','c-full'):raise ValueError('Unsupported GDN backend')
         self.gdn_backend=gdn_backend
         self.layers=list(range(40)) if layers is None else list(layers)
@@ -96,14 +100,23 @@ class Decoder:
             attention=self.linear(p+'.self_attn.o_proj',context,4096,2048)
         hidden=(hidden+attention).astype(np.float16).astype(np.float32)
         normalized=rms_norm(hidden,self.assets.norm(p+'.post_attention_layernorm',2048)).astype(np.float16)
+        moe_started=time.perf_counter()
         logits=self.linear(p+'.mlp.gate',normalized,2048,256)
         ids,weights=top8(logits);self.last_routes[layer]=(ids.tolist(),weights.tolist())
         self.linear.begin_experts(layer,ids)
         routed=np.zeros(2048,dtype=np.float32)
-        for expert,weight in zip(ids,weights):routed+=self.expert(normalized,p+f'.mlp.experts.{expert}')*weight
-        shared=self.expert(normalized,p+'.mlp.shared_expert')
+        if self.moe_backend=='batch':
+            prefixes=[p+f'.mlp.experts.{expert}' for expert in ids]+[p+'.mlp.shared_expert']
+            outputs=self.linear.expert_batch(normalized,prefixes,common_input=True)
+            for rank,weight in enumerate(weights):routed+=outputs[rank]*weight
+            shared=outputs[-1]
+        else:
+            for expert,weight in zip(ids,weights):routed+=self.expert(normalized,p+f'.mlp.experts.{expert}')*weight
+            shared=self.expert(normalized,p+'.mlp.shared_expert')
         scalar=self.assets.dequant(p+'.mlp.shared_expert_gate',2048,1)[0]@normalized.astype(np.float32)
-        return (hidden+routed+shared*sigmoid(scalar)).astype(np.float16).astype(np.float32)
+        output=(hidden+routed+shared*sigmoid(scalar)).astype(np.float16).astype(np.float32)
+        self.stats['moe_total_s']=self.stats.get('moe_total_s',0.)+time.perf_counter()-moe_started
+        return output
 
     def prefill(self,tokens):
         """Layer-major prefill; each union routed expert loads once per layer.
@@ -111,6 +124,8 @@ class Decoder:
         GDN/KV updates remain chronological within each layer. Expert execution
         may be regrouped, but the final per-token sum preserves original top8 rank.
         """
+        if self.moe_backend=='batch' and not 1<=len(tokens)<=128:
+            raise ValueError('Batch MoE prefill chunk must contain1..128 tokens')
         hidden=np.stack([self.assets.embedding(t).astype(np.float16).astype(np.float32) for t in tokens])
         for layer in self.layers:
             p=f'block{layer:02d}';attention=[]
@@ -138,6 +153,7 @@ class Decoder:
                     attention.append(self.linear(p+'.self_attn.o_proj',context,4096,2048))
             residual=(hidden+np.stack(attention)).astype(np.float16).astype(np.float32)
             normalized=rms_norm(residual,self.assets.norm(p+'.post_attention_layernorm',2048)).astype(np.float16)
+            moe_started=time.perf_counter()
             ids=[];weights=[]
             for row in normalized:
                 route,w=top8(self.linear(p+'.mlp.gate',row,2048,256));ids.append(route);weights.append(w)
@@ -145,18 +161,27 @@ class Decoder:
             contributions=np.empty((len(tokens),8,2048),dtype=np.float32)
             def execute(expert,address):
                 self.linear.bind_expert(layer,expert,address)
-                for token,rank in np.argwhere(ids==expert):
-                    contributions[token,rank]=self.expert(normalized[token],p+f'.mlp.experts.{expert}')
+                locations=np.argwhere(ids==expert)
+                if self.moe_backend=='batch':
+                    values=self.linear.expert_batch(normalized[locations[:,0]],
+                        [p+f'.mlp.experts.{expert}']*len(locations))
+                    for (token,rank),value in zip(locations,values):contributions[token,rank]=value
+                else:
+                    for token,rank in locations:
+                        contributions[token,rank]=self.expert(normalized[token],p+f'.mlp.experts.{expert}')
             self.linear.prefill_experts(layer,ids,execute)
             routed=np.zeros_like(residual)
             for rank in range(8):routed+=contributions[:,rank]*weights[:,rank,None]
-            shared=np.stack([self.expert(row,p+'.mlp.shared_expert') for row in normalized])
+            shared=(self.linear.expert_batch(normalized,[p+'.mlp.shared_expert']*len(tokens))
+                    if self.moe_backend=='batch' else
+                    np.stack([self.expert(row,p+'.mlp.shared_expert') for row in normalized]))
             scalar_weight=self.assets.dequant(p+'.mlp.shared_expert_gate',2048,1)[0]
             # Keep the same per-token GEMV reduction as decode; a batched GEMM
             # changes rounding and can amplify through later routed layers.
             scalar=np.array([scalar_weight@row.astype(np.float32) for row in normalized])
             hidden=(residual+routed+shared*sigmoid(scalar)[:,None]).astype(np.float16).astype(np.float32)
             self.last_routes[layer]=(ids[-1].tolist(),weights[-1].tolist())
+            self.stats['moe_total_s']=self.stats.get('moe_total_s',0.)+time.perf_counter()-moe_started
         self.position+=len(tokens);self.stats['tokens']+=len(tokens)
         return hidden[-1]
 

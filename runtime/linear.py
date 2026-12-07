@@ -114,6 +114,39 @@ class FPGALinear:
         self.stats['fused_expert_calls']=self.stats.get('fused_expert_calls',0)+1
         return out
 
+    def expert_batch(self,inputs,prefixes,common_input=False):
+        """Identical scaling/FP16 boundaries to group()+down(), fewer DMA calls.
+
+        Caller pins every routed prefix before invoking this synchronous batch.
+        shared expert is resident and may be the last item. No cache mutation
+        occurs between gate/up and down; original rank accumulation stays host.
+        """
+        from runtime.cpu_math import silu
+        count=len(prefixes)
+        if not 1<=count<=128:raise ValueError('Expert batch size must be1..128')
+        x=np.asarray(inputs,dtype=np.float16).astype(np.float32)
+        if common_input:
+            data,factor=self._scaled(x.reshape(2048));factors=np.full(count,factor,np.float32)
+        else:
+            x=x.reshape(count,2048);scaled=[self._scaled(row) for row in x]
+            data=np.stack([d for d,f in scaled]);factors=np.array([f for d,f in scaled],np.float32)
+        params=[[self._weight(p+'.gate_proj',2048,512),self._bn(512),
+                 self._weight(p+'.up_proj',2048,512),self._bn(512)] for p in prefixes]
+        pairs=self.board.moe_gate_up_batch(data,params,common_input)
+        pairs=(pairs/factors[:,None,None]).astype(np.float16).astype(np.float32)
+        products=silu(pairs[:,0])*pairs[:,1]
+        scaled=[self._scaled(row) for row in products]
+        products=np.stack([d for d,f in scaled]);factors=np.array([f for d,f in scaled],np.float32)
+        down=[[self._weight(p+'.down_proj',512,2048),self._bn(2048)] for p in prefixes]
+        results=self.board.moe_down_batch(products,down)
+        self.stats['calls']+=3*count
+        self.stats['moe_batch_experts']=self.stats.get('moe_batch_experts',0)+count
+        output=(results/factors[:,None]).astype(np.float16).astype(np.float32)
+        if not np.isfinite(output).all():
+            self.board.poisoned=True
+            raise ValueError('Nonfinite MoE batch result after inverse scaling')
+        return output
+
     def close(self):self.cache.close()
     def begin_experts(self,layer,ids):
         self.active=self.cache.load(layer,ids);self.active_layer=layer

@@ -41,6 +41,13 @@ class FPGA:
         self.lib.q36_expert_native.argtypes=[C.c_void_p,C.c_void_p,C.POINTER(C.c_float),C.POINTER(C.c_uint64),
             C.c_uint64,C.c_uint64,C.POINTER(C.c_float)]
         self.lib.q36_expert_native.restype=C.c_int
+        for name in ('q36_moe_gate_up_batch','q36_moe_down_batch'):
+            fn=getattr(self.lib,name)
+            fn.restype=C.c_int
+        self.lib.q36_moe_gate_up_batch.argtypes=[C.c_void_p,C.c_void_p,C.POINTER(C.c_float),
+            C.POINTER(C.c_uint64),C.c_int,C.c_int,C.c_int,C.POINTER(C.c_float)]
+        self.lib.q36_moe_down_batch.argtypes=[C.c_void_p,C.c_void_p,C.POINTER(C.c_float),
+            C.POINTER(C.c_uint64),C.c_int,C.c_int,C.POINTER(C.c_float)]
         self.lib.q36_c1_fused_io.argtypes=[C.c_void_p,C.c_void_p,C.POINTER(C.c_float),C.POINTER(C.c_float),
             C.POINTER(C.c_float),C.POINTER(C.c_uint64),C.POINTER(C.c_float)]
         self.lib.q36_c1_fused_io.restype=C.c_int
@@ -217,6 +224,35 @@ class FPGA:
         self.stats['mvms']+=243
         self.stats['hardware_argmax_calls']=self.stats.get('hardware_argmax_calls',0)+1
         return token.value,logits
+
+    def moe_gate_up_batch(self,inputs,parameters,common_input=False):
+        inputs=np.ascontiguousarray(inputs,dtype=np.float32)
+        parameters=np.ascontiguousarray(parameters,dtype=np.uint64).reshape(-1,4)
+        count=len(parameters)
+        if not self.native_io or not 1<=count<=128:raise ValueError('Invalid native MoE batch')
+        if inputs.size!=(2048 if common_input else count*2048):raise ValueError('MoE input shape mismatch')
+        result=np.empty((count,2,512),dtype=np.float32)
+        self._record_native(lambda:self.lib.q36_moe_gate_up_batch(self.handle,self.io_handle,
+            inputs.ctypes.data_as(C.POINTER(C.c_float)),parameters.ctypes.data_as(C.POINTER(C.c_uint64)),
+            count,int(common_input),int(self.debug_clear),result.ctypes.data_as(C.POINTER(C.c_float))))
+        self.stats['mvms']+=2*count
+        self.stats['moe_batch_calls']=self.stats.get('moe_batch_calls',0)+1
+        if not np.isfinite(result).all():self.poisoned=True;raise ValueError('Nonfinite MoE gate/up')
+        return result
+
+    def moe_down_batch(self,products,parameters):
+        products=np.ascontiguousarray(products,dtype=np.float32).reshape(-1,512)
+        parameters=np.ascontiguousarray(parameters,dtype=np.uint64).reshape(-1,2)
+        count=len(parameters)
+        if not self.native_io or not 1<=count<=128 or len(products)!=count:raise ValueError('Invalid MoE down batch')
+        result=np.empty((count,2048),dtype=np.float32)
+        self._record_native(lambda:self.lib.q36_moe_down_batch(self.handle,self.io_handle,
+            products.ctypes.data_as(C.POINTER(C.c_float)),parameters.ctypes.data_as(C.POINTER(C.c_uint64)),
+            count,int(self.debug_clear),result.ctypes.data_as(C.POINTER(C.c_float))))
+        self.stats['mvms']+=count
+        self.stats['moe_batch_calls']=self.stats.get('moe_batch_calls',0)+1
+        if not np.isfinite(result).all():self.poisoned=True;raise ValueError('Nonfinite MoE down')
+        return result
 
     def expert_fused(self,x,parameters):
         x=np.ascontiguousarray(x,dtype=np.float32);result=np.empty(2048,dtype=np.float32)

@@ -85,6 +85,7 @@ extern "C" int q36_graph(HANDLE h, int graph, const uint64_t* parameters,
 }
 #include "native_io.inc"
 #include "optimized_io.inc"
+#include "moe_batch_io.inc"
 #include "c1_api.inc"
 #include "c1_native_io.inc"
 #include "c_state_io.inc"

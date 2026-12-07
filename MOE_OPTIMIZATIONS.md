@@ -3,7 +3,7 @@
 
 ## Scope
 
-Scheme A remains unchanged mathematically: GDN/attention dynamic core on CPU, big projections and all routed/shared expert MVMs on FPGA. No scheme B/C work. Old four projects unchanged. No compiler/other-project runtime dependency.
+MoE math remains unchanged: all routed/shared expert MVMs on FPGA, exact CPU SiLU and FP32rank-weight accumulation. GDN backend is independently selectable (defaultA, optionalC). Old four projects unchanged. No compiler/other-project runtime dependency. Latest exact coalesced feature DMA optimization is documented in MOE_SPEEDUP_LOG.md; opt in with --moe-backend batch.
 
 ## Implemented
 

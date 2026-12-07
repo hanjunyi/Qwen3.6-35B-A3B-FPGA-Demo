@@ -71,6 +71,19 @@ CLI和`PERFORMANCE.txt`分别打印prefill、decode速度和耗时，均三位�
 
 详细分工、数据量、验收与限制见 **MOE_OPTIMIZATIONS.md**。
 
+### MoE特征DMA提速（新增未提交）
+
+`--moe-backend batch`将top8+shared的gate/up和down特征DMA合并，decode输入只上传一次；原CPU SiLU、projection缩放/FP16舍入、FP32 routing weight和rank累加不变。原路径 `--moe-backend serial`仍默认，方便对照；batch必须FPGA native I/O，与`--fused-experts`互斥。Grouped prefill同专家多个token也批量处理，但MVM仍T1。
+
+```bash
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/generate.py \
+ --backend fpga --gdn-backend numpy --moe-backend batch --expert-slots 86 \
+ --fpga-wait-seconds 120 --prompt '你好，请用一句话介绍自己。' \
+ --max-new-tokens 64 --output runs/my_moe_batch
+```
+
+最终同prompt实测serial decode0.659TPS，batch1.364TPS（约2.07倍），prefill0.599→0.956TPS；27个生成ID完全一致。第二个prompt decode0.650→1.323TPS（约2.03倍），32ID一致。微测和四层prefill/state/followdecode逐位一致，不是广泛CPU模型精度保证。未移植旧版down BN路由缩放/设备top8累加，不宣称与旧3TPS执行链全部对齐。日志及复测见 **MOE_SPEEDUP_LOG.md**。
+
 ## 方案A提速（本地未提交）
 
 方案B已归档并回退A。分析见 `SCHEME_B_PERFORMANCE_ANALYSIS.md`；逐项优化/计时/对拍见 `A_OPTIMIZATION_LOG.md`。

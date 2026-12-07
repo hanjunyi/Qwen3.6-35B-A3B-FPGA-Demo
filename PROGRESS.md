@@ -46,6 +46,14 @@ Updated: 2026-12-07
 - C1historyfailednorm/layoutandtablecandidateevidencepreserved; newguardsdo not guaranteealllongcontextinternalMACsnooverflow. Fixedstate1024scalehasnoadaptiverescale.
 - CompletefunctionalGDNpathavailableforuserone-shotvalidation; accuracy/performancepromotionnotaccepted. Finalreportevidence/c_full_final_report_v1.json, fullresultsC_DEVELOPMENT_LOG.md, one-shottooltools/verify_full_c.py. Hostregression/cleanCcompilerPASS, same-devicegrouped/serial/resetPASS, inputrange/ownershipguardsPASS. Nocommit/push.
 
+## MoE feature-DMA speedup (new uncommitted work)
+
+- User submitted C: Demo3fb19dee / Compiler6cb100b. This phase modifies Demo only, preserving generated graph/compiler/old projects.
+- Optional --moe-backend batch coalesces gate/up and down transfers and shares decode input acrossTop8+shared. Exact CPU activation/scaling/FP16 boundaries/rank order preserved; serial remains default. Excludes approximate --fused-experts.
+- Native9expert microtest same/different binary scales exact; DMA1440→128, 27MVM unchanged. Fourlayergrouped/serial hidden/state/routes/followdecode exact.
+- Sameprompt19prefill+27generated final: serialprefill0.599/decode0.659TPS, batchprefill0.956/decode1.364TPS (~2.07x decode), generatedIDs exact. Secondprompt32IDs exact: decode0.650→1.323TPS (~2.03x). Not a general quality guarantee or claim of old3TPS parity. Evidence/moe_batch_acceptance_v1.json.
+- Packing/rounding/cache/groupedCPU/cleanDemo relocation regressionPASS; defaultserialunchanged. Full logMOE_SPEEDUP_LOG.md. No commit/push.
+
 ## Explicit limitations / next work
 
 - Scheme A execution works for tested short chat; broad quality, raw-token discrepancies and long-context accuracy unresolved.
