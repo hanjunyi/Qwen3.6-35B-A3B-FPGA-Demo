@@ -7,7 +7,13 @@ Created by hanjunyi
 在本工程根目录构建：
 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/build.py
 
-MoE批量DMA提速（本轮未提交，原serial仍默认）：
+本轮剩余MoE对齐（新增未提交；精确路径推荐）：
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/generate.py --backend fpga --gdn-backend numpy --moe-backend batch --moe-prefill-groups --expert-slots 86 --fpga-wait-seconds 120 --prompt '你好，请用一句话介绍自己。' --max-new-tokens 64 --output runs/my_moe_groups
+跨专家合并prefill任务，prefill约1.341TPS，生成ID一致；decode链不变。详见MOE_REMAINING_ALIGNMENT.md。
+实验--moe-backend device实现FP16BN路由/设备Top8累加，有限误差通过但没有明确提速优势，不推荐默认；不能与--moe-prefill-groups合用。
+部署必须包含generated_moe/，本地重建HAL，无Compiler/旧工程运行依赖。
+
+MoE批量DMA提速（用户已提交batch；原serial仍默认）：
 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/generate.py --backend fpga --gdn-backend numpy --moe-backend batch --expert-slots 86 --fpga-wait-seconds 120 --prompt '你好，请用一句话介绍自己。' --max-new-tokens 64 --output runs/my_moe_batch
 同prompt decode0.659→1.364TPS，27ID一致；第二prompt0.650→1.323TPS，32ID一致；四层同板exact通过，未达到旧3TPS。
 --moe-backend serial用于同条件对照。新路径不改CPU激活/FP16边界，不能与--fused-experts/--python-io合用。

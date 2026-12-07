@@ -54,6 +54,15 @@ Updated: 2026-12-07
 - Sameprompt19prefill+27generated final: serialprefill0.599/decode0.659TPS, batchprefill0.956/decode1.364TPS (~2.07x decode), generatedIDs exact. Secondprompt32IDs exact: decode0.650→1.323TPS (~2.03x). Not a general quality guarantee or claim of old3TPS parity. Evidence/moe_batch_acceptance_v1.json.
 - Packing/rounding/cache/groupedCPU/cleanDemo relocation regressionPASS; defaultserialunchanged. Full logMOE_SPEEDUP_LOG.md. No commit/push.
 
+## Remaining legacy MoE alignment (new uncommitted work)
+
+- User submitted batch baseline Demoa33d558d, Compiler6cb100b. Remaining changes only in two new projects; old sources immutable.
+- Recommended optional --moe-backend batch --moe-prefill-groups: coalesces simultaneously pinned experts across initial/finalresident and each staging group; synchronous consumers before replacements, policy/rank/FP16boundaries exact.
+- Fourlayerprefill/state/routes/followdecode exact; intro27IDs and secondprompt32IDs exact. Prefill~1.341/1.270TPS, decode~1.393/1.362TPS. Mainimprovementprefill; decodealgorithmunchanged.
+- Optional --moe-backend device alignsresidentFP16routingBNlookup and7rankordereddeviceadds, sharedresidentseparate. FirsttinyinputtestFAIL7–19%; commonbinaryscale correctedmicro0.106–0.278%,16realtokenhiddenmax0.208%, no routeID changes. Thisisapproximate, notdefault orspeedpromotion.
+- NewlocalCompileraddgraph/generated_moe exported, cleancompiler/DemorelocationPASS. Device steady micro slower thanexactbatch; finalintrodecode~1.390TPS, notclearlybetterthanbatchgroups. No claimsold3TPSparity.
+- Details MOE_REMAINING_ALIGNMENT.md, failed/successful evidence preserved; allnewchangesremainuncommitted. No FPGAsharingbypass.
+
 ## Explicit limitations / next work
 
 - Scheme A execution works for tested short chat; broad quality, raw-token discrepancies and long-context accuracy unresolved.

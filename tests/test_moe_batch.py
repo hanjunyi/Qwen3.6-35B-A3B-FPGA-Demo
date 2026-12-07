@@ -72,9 +72,11 @@ class BatchTests(unittest.TestCase):
                         [(p+'.gate_proj',2048,512),(p+'.up_proj',2048,512)])
                     results.append(self(p+'.down_proj',silu(gate)*up,512,2048))
                 return np.stack(results)
+            def prefill_expert_groups(self,layer,routes,execute_many):
+                execute_many([(e,None) for e in sorted({int(e) for row in routes for e in row})])
         assets=Assets()
         serial=Decoder(assets,CPULinear(assets),[0,1])
-        batch=Decoder(assets,BatchCPU(assets),[0,1],moe_backend='batch')
+        batch=Decoder(assets,BatchCPU(assets),[0,1],moe_backend='batch',moe_prefill_groups=True)
         for token in [108386,3837]:expected=serial.step_hidden(token)
         actual=batch.prefill([108386,3837])
         np.testing.assert_array_equal(actual,expected)

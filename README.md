@@ -7,7 +7,7 @@
 
 已经包含：本地 backend.build 头文件、FPGA HAL、CPU GDN/attention、全部文本量化打包权重、norm、BF16 embedding、GDN参数和tokenizer。没有指向旧工程的运行期symlink。
 
-迁移需保留 `assets/`、`generated/`、`generated_opt/`、`generated_c/`、`generated_c1/`、`runtime/`、`tools/`；可排除 `.git/`、`archive/`、`packed/`（旧原型缓存）、`build/`、`runs/`、`evidence/`。Git不包含assets，需单独复制部署数据。目标机器重新build。
+迁移需保留 `assets/`、`generated/`、`generated_opt/`、`generated_c/`、`generated_c1/`、`generated_moe/`、`runtime/`、`tools/`；可排除 `.git/`、`archive/`、`packed/`（旧原型缓存）、`build/`、`runs/`、`evidence/`。Git不包含assets，需单独复制部署数据。目标机器重新build。
 
 `assets/weights`约16.9GiB（31,141矩阵）；embedding约970MiB；新增 `assets/experts_packed` 为按层索引的专家SSD存储，约15.9GiB。当前保留矩阵文件供CPU对拍，部署需包含两者，不是只复制源码。
 
@@ -71,7 +71,7 @@ CLI和`PERFORMANCE.txt`分别打印prefill、decode速度和耗时，均三位�
 
 详细分工、数据量、验收与限制见 **MOE_OPTIMIZATIONS.md**。
 
-### MoE特征DMA提速（新增未提交）
+### MoE特征DMA提速（用户已提交batch基线）
 
 `--moe-backend batch`将top8+shared的gate/up和down特征DMA合并，decode输入只上传一次；原CPU SiLU、projection缩放/FP16舍入、FP32 routing weight和rank累加不变。原路径 `--moe-backend serial`仍默认，方便对照；batch必须FPGA native I/O，与`--fused-experts`互斥。Grouped prefill同专家多个token也批量处理，但MVM仍T1。
 
@@ -82,7 +82,22 @@ OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/generate.py \
  --max-new-tokens 64 --output runs/my_moe_batch
 ```
 
-最终同prompt实测serial decode0.659TPS，batch1.364TPS（约2.07倍），prefill0.599→0.956TPS；27个生成ID完全一致。第二个prompt decode0.650→1.323TPS（约2.03倍），32ID一致。微测和四层prefill/state/followdecode逐位一致，不是广泛CPU模型精度保证。未移植旧版down BN路由缩放/设备top8累加，不宣称与旧3TPS执行链全部对齐。日志及复测见 **MOE_SPEEDUP_LOG.md**。
+最终同prompt实测serial decode0.659TPS，batch1.364TPS（约2.07倍），prefill0.599→0.956TPS；27个生成ID完全一致。第二个prompt decode0.650→1.323TPS（约2.03倍），32ID一致。微测和四层prefill/state/followdecode逐位一致，不是广泛CPU模型精度保证。这组速度是已提交精确batch路径，不包括下述实验BN/设备累加，不宣称与旧3TPS执行链全部对齐。历史日志及复测见 **MOE_SPEEDUP_LOG.md**。
+
+### 剩余MoE优化对齐（新增未提交）
+
+推荐 `--moe-backend batch --moe-prefill-groups`：跨同时驻留的不同专家合并prefill任务，保留cache消费者先执行、原rank贡献索引、FP32累加。两个prompt生成ID相同；四层hidden/state/routes/followdecode逐位一致。介绍prefill约1.341TPS、第二prompt1.270TPS；decode链未改，实测约1.393/1.362TPS，不宣称该选项直接提升decode。
+
+```bash
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/generate.py \
+ --backend fpga --gdn-backend numpy --moe-backend batch --moe-prefill-groups \
+ --expert-slots 86 --fpga-wait-seconds 120 --prompt '你好，请用一句话介绍自己。' \
+ --max-new-tokens 64 --output runs/my_moe_groups
+```
+
+新增 `--moe-backend device` 对齐旧版down BN路由表、设备Top8累加。FP16权重/累加不是exact batch；微测0.106%–0.278%、单层16真实tokenhidden最大0.208%，短聊天ID一致，但steady微测更慢，整网速度与batch接近，**不推荐替换精确batch**。device暂用token-serial prefill保持同一近似算术，不能与prefill-groups合用。两路径cache/资产/默认值不变。
+
+Compiler新增 `qwen36_moe_device_sum.py`输出真实add图并导出Demo/generated_moe。目标机器需保留generated_moe和本地新源码、重建HAL。完整对照/失败证据和待对齐项见 **MOE_REMAINING_ALIGNMENT.md**；本轮不commit/push。
 
 ## 方案A提速（本地未提交）
 

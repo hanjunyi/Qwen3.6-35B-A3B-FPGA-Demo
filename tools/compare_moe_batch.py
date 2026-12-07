@@ -28,15 +28,18 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--output',required=True)
     p.add_argument('--micro-only',action='store_true')
+    p.add_argument('--prefill-groups',action='store_true',help='Verify cross-expert grouped batching')
+    p.add_argument('--expert-slots',type=int,default=86,help='Use8 to exercise staging/eviction lifetime')
     p.add_argument('--fpga-wait-seconds',type=float,default=0)
     a=p.parse_args();output=Path(a.output)
     if output.exists():raise FileExistsError(output)
     bind_cpu();assets=Assets();report={'created_by':'hanjunyi','scope':'Same-board serial/batch equivalence, not CPU-model accuracy',
-                                     'checks':[],'status':'RUNNING'}
+                                     'checks':[],'status':'RUNNING',
+                                     'prefill_groups':a.prefill_groups,'expert_slots':a.expert_slots}
     provider=None;model=None
     try:
         with FPGA(wait_seconds=a.fpga_wait_seconds) as board:
-            provider=FPGALinear(assets,board,slots=86)
+            provider=FPGALinear(assets,board,slots=a.expert_slots)
             expert_ids=[255,0,1,4,17,61,128,200]
             provider.begin_experts(0,expert_ids)
             prefixes=[f'block00.mlp.experts.{e}' for e in expert_ids]+['block00.mlp.shared_expert']
@@ -65,7 +68,7 @@ def main():
                 serial_states={l:model.mixers[l].state.copy() for l in (0,1,2)}
                 serial_routes=dict(model.last_routes)
                 serial_follow=model.step_hidden(3709)
-                model.reset();model.moe_backend='batch'
+                model.reset();model.moe_backend='batch';model.moe_prefill_groups=a.prefill_groups
                 batch_hidden=model.prefill([108386,3837])
                 batch_states={l:model.mixers[l].state.copy() for l in (0,1,2)}
                 batch_routes=dict(model.last_routes)

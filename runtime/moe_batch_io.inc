@@ -80,6 +80,34 @@ extern "C" int q36_moe_down_batch(HANDLE h,void* opaque,const float* products,
         return 0;
     }catch(const std::exception& e){error=e.what();return -1;}
 }
+// Optional old MoE weighted down + rank-orderedFP16 sum. No CPU down readback
+// until routed sum and separate shared output are complete. Pingpong avoids
+// assumptions about hardware in-place EW support.
+extern "C" int q36_moe_down_sum(HANDLE h,void* opaque,const float* products,
+    const uint64_t* params,int clear,float* results) {
+    try {
+        if(!h||!opaque||!products||!params||!results)throw std::runtime_error("Invalid MoE down sum");
+        auto& io=*static_cast<Q36NativeIO*>(opaque);
+        q36_moe_upload_rows(io,products,9,512,MOE_PRODUCT);
+        if(clear)q36_moe_clear(io,9*128,MOE_DOWN);
+        auto started=std::chrono::steady_clock::now();
+        uint64_t sum=MOE_DOWN;
+        for(int item=0;item<9;++item) {
+            // Last rank-add writes0x0ed00000. Shared down writes its adjacent
+            // row; one contiguous read retrieves both, rather than64syscalls.
+            uint64_t outputs[1]={item==8?0x0ed00000+128:MOE_DOWN+uint64_t(item)*128};
+            if(q36_run_backend_graph(h,8,params+item*2,MOE_PRODUCT+uint64_t(item)*32,outputs))
+                throw std::runtime_error("Missing MoE down graph");
+            if(item>0&&item<8) {
+                uint64_t next=0x0ed00000+uint64_t((item-1)&1)*4096;
+                q36_moe_add_bind(h,sum,outputs[0],next);sum=next;
+            }
+        }
+        io.exec_seconds+=std::chrono::duration<double>(std::chrono::steady_clock::now()-started).count();
+        q36_moe_receive_rows(io,results,2,2048,sum);
+        return 0;
+    }catch(const std::exception& e){error=e.what();return -1;}
+}
 // Host-only packing regression; identical layout to q36_moe_upload_rows.
 extern "C" void q36_test_moe_pack(const float* rows,int count,int channels,uint16_t* result) {
     const int groups=(channels+511)/512;

@@ -1,0 +1,77 @@
+{
+  "created_by": "hanjunyi",
+  "schema": "q36-moe-device-v1",
+  "pipeline": "adr -> infer_type -> backend.build",
+  "graphs": [
+    {
+      "name": "q36_moe_add",
+      "header": "q36_moe_add.h",
+      "sha256": "c889d52dd5299431b560bd1b13b45930383e7f8bbc9e7428fbeb0404b42750f7",
+      "inputs": [
+        {
+          "name": "left",
+          "symbol": "hbm0",
+          "offset": 0,
+          "shape": [
+            1,
+            1,
+            2048
+          ],
+          "address": 0,
+          "bytes_per_port": 128
+        },
+        {
+          "name": "right",
+          "symbol": "hbm1",
+          "offset": 0,
+          "shape": [
+            1,
+            1,
+            2048
+          ],
+          "address": 128,
+          "bytes_per_port": 128
+        }
+      ],
+      "outputs": [
+        {
+          "name": "sum",
+          "symbol": "runtime0",
+          "offset": 0,
+          "shape": [
+            1,
+            1,
+            2048
+          ],
+          "address": 234881024,
+          "bytes_per_port": 128
+        }
+      ],
+      "parameters": [],
+      "storage": {
+        "hbm0": {
+          "address": 0,
+          "bytes_per_port": 128
+        },
+        "hbm1": {
+          "address": 128,
+          "bytes_per_port": 128
+        },
+        "runtime0": {
+          "address": 234881024,
+          "bytes_per_port": 128
+        }
+      }
+    }
+  ],
+  "arithmetic": "FP16 weighted down and rank-ordered FP16 sum, not host FP32 exact",
+  "bn_table": {
+    "base": 220200960,
+    "record_bytes_per_port": 256,
+    "max_fp16_bits": 15360
+  },
+  "sum_buffers": [
+    248512512,
+    248516608
+  ]
+}

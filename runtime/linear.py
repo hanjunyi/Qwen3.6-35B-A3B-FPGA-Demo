@@ -121,7 +121,6 @@ class FPGALinear:
         shared expert is resident and may be the last item. No cache mutation
         occurs between gate/up and down; original rank accumulation stays host.
         """
-        from runtime.cpu_math import silu
         count=len(prefixes)
         if not 1<=count<=128:raise ValueError('Expert batch size must be1..128')
         x=np.asarray(inputs,dtype=np.float16).astype(np.float32)
@@ -132,11 +131,7 @@ class FPGALinear:
             data=np.stack([d for d,f in scaled]);factors=np.array([f for d,f in scaled],np.float32)
         params=[[self._weight(p+'.gate_proj',2048,512),self._bn(512),
                  self._weight(p+'.up_proj',2048,512),self._bn(512)] for p in prefixes]
-        pairs=self.board.moe_gate_up_batch(data,params,common_input)
-        pairs=(pairs/factors[:,None,None]).astype(np.float16).astype(np.float32)
-        products=silu(pairs[:,0])*pairs[:,1]
-        scaled=[self._scaled(row) for row in products]
-        products=np.stack([d for d,f in scaled]);factors=np.array([f for d,f in scaled],np.float32)
+        products,factors=self._expert_products(data,params,factors,common_input)
         down=[[self._weight(p+'.down_proj',512,2048),self._bn(2048)] for p in prefixes]
         results=self.board.moe_down_batch(products,down)
         self.stats['calls']+=3*count
@@ -147,12 +142,60 @@ class FPGALinear:
             raise ValueError('Nonfinite MoE batch result after inverse scaling')
         return output
 
+    def _expert_products(self,data,params,factors,common_input):
+        from runtime.cpu_math import silu
+        pairs=self.board.moe_gate_up_batch(data,params,common_input)
+        pairs=(pairs/factors[:,None,None]).astype(np.float16).astype(np.float32)
+        products=silu(pairs[:,0])*pairs[:,1]
+        scaled=[self._scaled(row) for row in products]
+        return np.stack([d for d,f in scaled]),np.array([f for d,f in scaled],np.float32)
+
+    def prepare_moe_device(self):
+        from runtime.moe_bn import RoutingBN
+        if not hasattr(self,'routing_bn'):self.routing_bn=RoutingBN(self.board)
+
+    def expert_device_sum(self,inputs,prefixes,weights):
+        """Old BN route+device sum semantics, explicitly approximate.
+
+        Eight ranked routed prefixes + shared prefix, CPU activation unchanged.
+        One scaled-input upload/read pair, then weighted down and7device adds.
+        Shared output separately returned: scalar gate/final residual remain host.
+        """
+        from runtime.moe_bn import scaled_route_gains
+        if len(prefixes)!=9 or np.asarray(weights).shape!=(8,):raise ValueError('Device sum requiresTop8+shared')
+        self.prepare_moe_device()
+        data,factor=self._scaled(np.asarray(inputs).reshape(2048))
+        params=[[self._weight(p+'.gate_proj',2048,512),self._bn(512),
+                 self._weight(p+'.up_proj',2048,512),self._bn(512)] for p in prefixes]
+        products,factors=self._expert_products(data,params,np.full(9,factor,np.float32),True)
+        # Keep outputs amplified throughout device accumulation. Putting1/factor
+        # into BN made tiny weighted outputs lose precision in hardware. Common
+        # binary scale bounds every product input to the existing max~4 range.
+        common=float(np.min(factors))
+        products=products*(common/factors[:,None])
+        gains=scaled_route_gains(np.r_[np.asarray(weights,dtype=np.float32),np.float32(1)],np.ones(9,np.float32))
+        bn=self.routing_bn.addresses(gains)
+        down=[[self._weight(p+'.down_proj',512,2048),address] for p,address in zip(prefixes,bn)]
+        result=self.board.moe_down_sum(products,down)
+        self.stats['calls']+=27
+        self.stats['moe_device_sum_calls']=self.stats.get('moe_device_sum_calls',0)+1
+        routed=result[0]/common;shared=(result[1]/common).astype(np.float16).astype(np.float32)
+        if not np.isfinite(routed).all() or not np.isfinite(shared).all():
+            self.board.poisoned=True
+            raise ValueError('Nonfinite device MoE after inverse scaling')
+        return routed,shared
+
     def close(self):self.cache.close()
     def begin_experts(self,layer,ids):
         self.active=self.cache.load(layer,ids);self.active_layer=layer
     def bind_expert(self,layer,expert,address):
         self.active_layer=layer;self.active={int(expert):address}
     def prefill_experts(self,layer,routes,execute):self.cache.prefill(layer,routes,execute)
+    def prefill_expert_groups(self,layer,routes,execute_many):
+        def run(records):
+            self.active_layer=layer;self.active=dict(records)
+            execute_many(records)
+        self.cache.prefill(layer,routes,None,execute_many=run)
     def _weight(self,name,chin,chout,row_start=0,rows=None):
         if '.experts.' in name:
             pieces=name.split('.');layer=int(pieces[0][5:]);expert=int(pieces[3])

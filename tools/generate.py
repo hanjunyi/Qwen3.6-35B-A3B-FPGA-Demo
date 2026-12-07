@@ -32,14 +32,17 @@ def main():
     p.add_argument('--serial-prefill',action='store_true',help='Reference token-serial path instead of expert grouping')
     p.add_argument('--python-io',action='store_true',help='Diagnostic original Python DMA path')
     p.add_argument('--full-logits',action='store_true',help='Read all logits for diagnostics instead of native hardware argmax')
-    p.add_argument('--moe-backend',choices=['serial','batch'],default='serial',
-                   help='batch: exact CPU activation, coalesced native expert DMA; serial: committed baseline')
+    p.add_argument('--moe-backend',choices=['serial','batch','device'],default='serial',
+                   help='batch: exact CPU activation/coalesced DMA; device: experimental FP16 BN routing/device sum; serial: baseline')
+    p.add_argument('--moe-prefill-groups',action='store_true',help='Coalesce tasks across simultaneously pinned experts; exact batch prefill only')
     p.add_argument('--fused-experts',action='store_true',help='Experimental NPU SiLU/mul/down expert chain; requires accuracy validation')
     p.add_argument('--debug-clear',action='store_true',help='Clear all outputs before execution (diagnostic only)')
     p.add_argument('--output',required=True)
     args=p.parse_args()
-    if args.moe_backend=='batch' and (args.backend!='fpga' or args.python_io or args.fused_experts):
+    if args.moe_backend in ('batch','device') and (args.backend!='fpga' or args.python_io or args.fused_experts):
         raise ValueError('Batch MoE requires FPGA native I/O; cannot combine with fused experts')
+    if args.moe_prefill_groups and (args.moe_backend!='batch' or args.serial_prefill):
+        raise ValueError('Cross-expert prefill groups require batch grouped prefill')
     if args.gdn_backend in ('c-hybrid','c-full','c1-fused') and args.python_io:
         raise ValueError('Selected C device backend requires native I/O')
     if args.gdn_backend in ('c1','c1-fused','c-hybrid','c-full') and args.backend!='fpga':raise ValueError('Device GDN backend requires FPGA')
@@ -49,6 +52,9 @@ def main():
     output=Path(args.output)
     if output.exists():raise FileExistsError(output)
     output.mkdir(parents=True);bind_cpu()
+    if args.moe_backend=='device':
+        print('EXPERIMENTAL MoE DEVICE: FP16 route BN and rank-ordered FP16 device sum; '
+              'not exact batch arithmetic, prefill uses token-serial device semantics. No speed/accuracy promotion.',flush=True)
     if args.gdn_backend=='c-full':
         print('EXPERIMENTAL FULL-C: all GDN arithmetic runs on NPU primitives, '
               'host only formats/scales/dispatches. FP16 state and piecewise gates; '
@@ -77,7 +83,8 @@ def main():
             'prompt_ids':ids,'generated_ids':[],
             'cpu_affinity':sorted(os.sched_getaffinity(0)),'status':'RUNNING','steps':[],
             'speed_definition':'prefill=prompt decoder tokens/time; decode=feedback decoder+LM head+argmax, excludes first-token head and output I/O',
-            'grouped_prefill':not args.serial_prefill}
+            'grouped_prefill':not args.serial_prefill and args.moe_backend!='device',
+            'moe_prefill_groups':args.moe_prefill_groups,'moe_experimental':args.moe_backend=='device'}
     board=None;provider=None;request=time.perf_counter()
     try:
         setup=time.perf_counter()
@@ -89,7 +96,7 @@ def main():
             print(f'HBM CACHE: {args.expert_slots}/{provider.max_slots} slots/layer, policy={args.cache_policy}, shared experts resident',flush=True)
             report['hbm_layout']=provider.layout
         else:provider=CPULinear(assets)
-        model=Decoder(assets,provider,fused_experts=args.fused_experts,gdn_backend=args.gdn_backend,moe_backend=args.moe_backend)
+        model=Decoder(assets,provider,fused_experts=args.fused_experts,gdn_backend=args.gdn_backend,moe_backend=args.moe_backend,moe_prefill_groups=args.moe_prefill_groups)
         if args.gdn_backend in ('c-full','c-hybrid'):
             report['gdn_state_layout']={'base':0x0f000000,'layer_stride':0x42000,'layers':40,
                                         'heads':32,'banks':2,'dtype':'FP16','state_scale':1024.,

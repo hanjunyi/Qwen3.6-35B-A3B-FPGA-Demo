@@ -50,7 +50,7 @@ class ExpertCache:
             upload_bytes=self.stats['upload_bytes']-upload_before,dma_groups=self.stats['dma_groups']-groups_before,
             seconds=time.perf_counter()-tick))
         return {e:self.address(layer,s) for e,s in plan.slots.items()}
-    def prefill(self,layer,routes,execute):
+    def prefill(self,layer,routes,execute,execute_many=None):
         """Policy follows token order; each union expert is physically executed once.
 
         Resident experts execute first; then final cache residents; then bypass
@@ -63,17 +63,24 @@ class ExpertCache:
             plan=candidate.begin(layer,ids);plans.append(plan);candidate.commit(plan)
         before=self.policy.resident(layer);after=candidate.resident(layer)
         needed={int(e) for ids in routes for e in ids};computed=set()
+        def compute(records):
+            # Synchronous: all consumers finish before any slot in this group is
+            # replaced. Publish computed IDs only after the whole group succeeds.
+            if not records:return
+            if execute_many is not None:execute_many(records)
+            else:
+                for e,address in records:execute(e,address)
+            computed.update(e for e,address in records)
         try:
-            for slot,e in enumerate(before):
-                if e in needed:execute(e,self.address(layer,slot));computed.add(e)
+            compute([(e,self.address(layer,slot)) for slot,e in enumerate(before) if e in needed])
             loads=[(e,s) for s,e in enumerate(after) if e>=0 and before[s]!=e]
             self._upload(layer,loads)
-            for slot,e in enumerate(after):
-                if e in needed and e not in computed:execute(e,self.address(layer,slot));computed.add(e)
+            compute([(e,self.address(layer,slot)) for slot,e in enumerate(after)
+                     if e in needed and e not in computed])
             missing=sorted(needed-computed)
             for first in range(0,len(missing),8):
                 batch=missing[first:first+8];self._upload(layer,[(e,self.slots+i) for i,e in enumerate(batch)])
-                for i,e in enumerate(batch):execute(e,self.address(layer,self.slots+i));computed.add(e)
+                compute([(e,self.address(layer,self.slots+i)) for i,e in enumerate(batch)])
             if computed!=needed:raise RuntimeError('Grouped prefill omitted an expert')
         except BaseException:self.poisoned=True;raise
         self.policy=candidate;self.stats['prefill_unique_experts']+=len(needed)

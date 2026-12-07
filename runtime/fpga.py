@@ -48,6 +48,9 @@ class FPGA:
             C.POINTER(C.c_uint64),C.c_int,C.c_int,C.c_int,C.POINTER(C.c_float)]
         self.lib.q36_moe_down_batch.argtypes=[C.c_void_p,C.c_void_p,C.POINTER(C.c_float),
             C.POINTER(C.c_uint64),C.c_int,C.c_int,C.POINTER(C.c_float)]
+        self.lib.q36_moe_down_sum.argtypes=[C.c_void_p,C.c_void_p,C.POINTER(C.c_float),
+            C.POINTER(C.c_uint64),C.c_int,C.POINTER(C.c_float)]
+        self.lib.q36_moe_down_sum.restype=C.c_int
         self.lib.q36_c1_fused_io.argtypes=[C.c_void_p,C.c_void_p,C.POINTER(C.c_float),C.POINTER(C.c_float),
             C.POINTER(C.c_float),C.POINTER(C.c_uint64),C.POINTER(C.c_float)]
         self.lib.q36_c1_fused_io.restype=C.c_int
@@ -252,6 +255,18 @@ class FPGA:
         self.stats['mvms']+=count
         self.stats['moe_batch_calls']=self.stats.get('moe_batch_calls',0)+1
         if not np.isfinite(result).all():self.poisoned=True;raise ValueError('Nonfinite MoE down')
+        return result
+
+    def moe_down_sum(self,products,parameters):
+        products=np.ascontiguousarray(products,dtype=np.float32).reshape(9,512)
+        parameters=np.ascontiguousarray(parameters,dtype=np.uint64).reshape(9,2)
+        result=np.empty((2,2048),dtype=np.float32)
+        self._record_native(lambda:self.lib.q36_moe_down_sum(self.handle,self.io_handle,
+            products.ctypes.data_as(C.POINTER(C.c_float)),parameters.ctypes.data_as(C.POINTER(C.c_uint64)),
+            int(self.debug_clear),result.ctypes.data_as(C.POINTER(C.c_float))))
+        self.stats['mvms']+=9
+        self.stats['moe_device_adds']=self.stats.get('moe_device_adds',0)+7
+        if not np.isfinite(result).all():self.poisoned=True;raise ValueError('Nonfinite device MoE sum')
         return result
 
     def expert_fused(self,x,parameters):

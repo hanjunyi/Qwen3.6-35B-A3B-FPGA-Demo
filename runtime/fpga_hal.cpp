@@ -57,6 +57,7 @@ static int DDR_Write_bin(HANDLE&, const char*, uint64_t, uint64_t) {
 #include "../generated_c1/bindings_c1.h"
 #include "../generated_c1/bindings_c1_fused.h"
 #include "../generated_c/bindings_c.h"
+#include "../generated_moe/bindings_moe.h"
 
 extern "C" const char* q36_error() { return error.c_str(); }
 extern "C" HANDLE q36_open(const char* device, uint64_t timeout_ms) {

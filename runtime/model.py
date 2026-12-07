@@ -14,12 +14,16 @@ ROOT=Path(__file__).resolve().parents[1]
 
 
 class Decoder:
-    def __init__(self,assets,linear,layers=None,max_tokens=2048,fused_experts=False,gdn_backend='numpy',moe_backend='serial'):
+    def __init__(self,assets,linear,layers=None,max_tokens=2048,fused_experts=False,gdn_backend='numpy',moe_backend='serial',moe_prefill_groups=False):
         self.assets,self.linear=assets,linear;self.fused_experts=fused_experts
-        if moe_backend not in ('serial','batch'):raise ValueError('Unsupported MoE backend')
-        if moe_backend=='batch' and (fused_experts or not hasattr(linear,'expert_batch')):
+        if moe_prefill_groups and (moe_backend!='batch' or not hasattr(linear,'prefill_expert_groups')):
+            raise ValueError('Cross-expert prefill groups require native batch provider')
+        self.moe_prefill_groups=moe_prefill_groups
+        if moe_backend not in ('serial','batch','device'):raise ValueError('Unsupported MoE backend')
+        if moe_backend in ('batch','device') and (fused_experts or not hasattr(linear,'expert_batch')):
             raise ValueError('Batch MoE requires native FPGA provider and excludes approximate fused experts')
         self.moe_backend=moe_backend
+        if moe_backend=='device':linear.prepare_moe_device()
         if gdn_backend not in ('numpy','cpp','c1','c1-fused','c-hybrid','c-full'):raise ValueError('Unsupported GDN backend')
         self.gdn_backend=gdn_backend
         self.layers=list(range(40)) if layers is None else list(layers)
@@ -105,11 +109,14 @@ class Decoder:
         ids,weights=top8(logits);self.last_routes[layer]=(ids.tolist(),weights.tolist())
         self.linear.begin_experts(layer,ids)
         routed=np.zeros(2048,dtype=np.float32)
-        if self.moe_backend=='batch':
+        if self.moe_backend in ('batch','device'):
             prefixes=[p+f'.mlp.experts.{expert}' for expert in ids]+[p+'.mlp.shared_expert']
-            outputs=self.linear.expert_batch(normalized,prefixes,common_input=True)
-            for rank,weight in enumerate(weights):routed+=outputs[rank]*weight
-            shared=outputs[-1]
+            if self.moe_backend=='device':
+                routed,shared=self.linear.expert_device_sum(normalized,prefixes,weights)
+            else:
+                outputs=self.linear.expert_batch(normalized,prefixes,common_input=True)
+                for rank,weight in enumerate(weights):routed+=outputs[rank]*weight
+                shared=outputs[-1]
         else:
             for expert,weight in zip(ids,weights):routed+=self.expert(normalized,p+f'.mlp.experts.{expert}')*weight
             shared=self.expert(normalized,p+'.mlp.shared_expert')
@@ -124,8 +131,15 @@ class Decoder:
         GDN/KV updates remain chronological within each layer. Expert execution
         may be regrouped, but the final per-token sum preserves original top8 rank.
         """
-        if self.moe_backend=='batch' and not 1<=len(tokens)<=128:
+        if self.moe_backend in ('batch','device') and not 1<=len(tokens)<=128:
             raise ValueError('Batch MoE prefill chunk must contain1..128 tokens')
+        if self.moe_backend=='device':
+            # Each token uses the same weighted-down/device-sum arithmetic as
+            # decode; no silent exact-batch prefill followed by approximate decode.
+            for token in tokens:
+                self.linear.cache.position=self.position
+                hidden=self.step_hidden(token)
+            return hidden
         hidden=np.stack([self.assets.embedding(t).astype(np.float16).astype(np.float32) for t in tokens])
         for layer in self.layers:
             p=f'block{layer:02d}';attention=[]
@@ -169,7 +183,17 @@ class Decoder:
                 else:
                     for token,rank in locations:
                         contributions[token,rank]=self.expert(normalized[token],p+f'.mlp.experts.{expert}')
-            self.linear.prefill_experts(layer,ids,execute)
+            if self.moe_prefill_groups:
+                def execute_many(records):
+                    tasks=[(int(token),int(rank),expert) for expert,address in records
+                           for token,rank in np.argwhere(ids==expert)]
+                    for first in range(0,len(tasks),128):
+                        chunk=tasks[first:first+128]
+                        values=self.linear.expert_batch(normalized[[token for token,rank,e in chunk]],
+                            [p+f'.mlp.experts.{e}' for token,rank,e in chunk])
+                        for (token,rank,e),value in zip(chunk,values):contributions[token,rank]=value
+                self.linear.prefill_expert_groups(layer,ids,execute_many)
+            else:self.linear.prefill_experts(layer,ids,execute)
             routed=np.zeros_like(residual)
             for rank in range(8):routed+=contributions[:,rank]*weights[:,rank,None]
             shared=(self.linear.expert_batch(normalized,[p+'.mlp.shared_expert']*len(tokens))

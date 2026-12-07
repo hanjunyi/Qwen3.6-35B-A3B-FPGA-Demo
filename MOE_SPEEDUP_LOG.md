@@ -1,6 +1,8 @@
 <!-- Created by hanjunyi -->
 # MoE提速：批量特征DMA与旧工程执行组织对齐
 
+历史阶段记录；用户已将batch提交为Demo `a33d558d`。后续prefill跨专家合批与可选BN/设备累加见 **MOE_REMAINING_ALIGNMENT.md**，勿将下面历史“未实现/未提交”当当前状态。
+
 日期：2026-12-07。基线Demo `3fb19dee` / Compiler `6cb100b`（用户已提交C）。本轮未提交/推送；旧四工程未修改。
 
 ## 本次做了什么
