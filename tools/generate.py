@@ -42,6 +42,7 @@ def main():
     p.add_argument('--mtp-steps',type=int,default=2,help='Draft tokens per round,1..8 (default2)')
     p.add_argument('--mtp-verify',choices=['serial','batch'],default='serial',
                    help='serial preserves main greedy decisions; batch multirow LMhead is experimental')
+    p.add_argument('--gdn-kn-witness',action='store_true',help='Enable warm K-padding readback audit for c-k-narrow')
     p.add_argument('--debug-clear',action='store_true',help='Clear all outputs before execution (diagnostic only)')
     p.add_argument('--output',required=True)
     args=p.parse_args()
@@ -124,7 +125,9 @@ def main():
     try:
         setup=time.perf_counter()
         if args.backend=='fpga':
-            board=FPGA(native_io=not args.python_io,debug_clear=args.debug_clear,wait_seconds=args.fpga_wait_seconds);provider=FPGALinear(assets,board,args.expert_slots,args.cache_policy,args.cache_horizon,c1_fused=args.gdn_backend=='c1-fused',mtp_assets=mtp_assets)
+            board=FPGA(native_io=not args.python_io,debug_clear=args.debug_clear,wait_seconds=args.fpga_wait_seconds)
+            if args.gdn_backend=='c-k-narrow':board.set_kn_witness(args.gdn_kn_witness)
+            provider=FPGALinear(assets,board,args.expert_slots,args.cache_policy,args.cache_horizon,c1_fused=args.gdn_backend=='c1-fused',mtp_assets=mtp_assets)
             report['optimization']={'native_io':not args.python_io,'debug_clear':args.debug_clear,
                                     'hardware_argmax':not args.python_io and not args.full_logits,
                                     'fused_experts':args.fused_experts,'moe_backend':args.moe_backend}
@@ -141,7 +144,8 @@ def main():
             report['gdn_kn']={'manifest_sha256':hashlib.sha256(manifest_path.read_bytes()).hexdigest(),
                 'architecture_alignment':True,'bit_exact_engineering5_port':False,
                 'zero_model_dma_claim':False,'production_promoted':False,
-                'warm_from':1,'active_ports':8,'k_carrying_ports':1}
+                'warm_from':1,'active_ports':8,'k_carrying_ports':1,
+                'warm_witness_enabled':args.gdn_kn_witness}
         if args.mtp:
             from runtime.mtp_assets import MTPFPGALinear
             from runtime.mtp import MTPPredictor

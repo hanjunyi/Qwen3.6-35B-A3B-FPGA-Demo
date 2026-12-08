@@ -45,6 +45,18 @@ class KNContracts(unittest.TestCase):
                                 ['requires --no-mtp', 'FPGA native I/O', 'Device GDN backend']))
             self.assertFalse(Path('/unused/kn-invalid').exists())
 
+    def test_session_padding_and_optional_witness(self):
+        bridge = (ROOT / 'runtime/gdn_kn_io.inc').read_text()
+        native = (ROOT / 'runtime/native_io.inc').read_text()
+        fpga = (ROOT / 'runtime/fpga.py').read_text()
+        cli = (ROOT / 'tools/generate.py').read_text()
+        self.assertIn('io.kn_phase=(warm||io.kn_padding_ready)?1:0;', bridge)
+        self.assertIn('warm&&io.kn_witness_enabled', bridge)
+        self.assertIn('q36_kn_set_witness', native)
+        self.assertIn('set_kn_witness', fpga)
+        self.assertIn('--gdn-kn-witness', cli)
+        self.assertIn('board.set_kn_witness(args.gdn_kn_witness)', cli)
+
     def test_export_demo_refuses_engineering5_path(self):
         script = COMPILER / 'compiler/export_demo.py'
         self.assertIn('vhk158_text24_release_20261208', script.read_text())

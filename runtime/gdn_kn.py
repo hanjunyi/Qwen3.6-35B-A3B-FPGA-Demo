@@ -84,8 +84,7 @@ class KStageFullGDN(FullDeviceGDN):
         return output
 
     def _step(self, raw, z, a, b):
-        warm = (not self.kn_cold_required) and self.kn_position >= 1
-        self._set_phase(warm, self.kn_cold_required)
+        self._set_phase(self.kn_position >= 1, False)
         output = super()._step(raw, z, a, b)
         self.kn_position += 1
         self.kn_cold_required = False

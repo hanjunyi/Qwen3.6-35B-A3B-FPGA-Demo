@@ -4,19 +4,24 @@
 // cold padding on all other ports. Generated graph bindings provide the starts.
 static constexpr uint64_t KN_CONTROL=0x0e800000;
 static constexpr size_t KN_CONTROL_BYTES=0x44000;
-static constexpr size_t KN_K_OFFSET=0x20000;
-static constexpr size_t KN_K_BYTES=0x20000;
-static constexpr size_t KN_TAIL_OFFSET=0x40000;
+static constexpr size_t KN_TAIL_OFFSET=0x20000;
 static constexpr size_t KN_TAIL_BYTES=0x4000;
+static constexpr size_t KN_NONK_BYTES=KN_TAIL_OFFSET+KN_TAIL_BYTES;
+static constexpr size_t KN_K_OFFSET=KN_NONK_BYTES;
+static constexpr size_t KN_K_BYTES=KN_CONTROL_BYTES-KN_K_OFFSET;
 
 extern "C" int q36_kn_set_phase(void* opaque,int warm,int cold_required) {
     try {
         if(!opaque||warm<0||warm>1||cold_required<0||cold_required>1)
             throw std::runtime_error("Invalid K-narrow phase");
         auto& io=*static_cast<Q36NativeIO*>(opaque);
-        if(cold_required){io.kn_padding_ready=false;++io.kn_generation;warm=0;}
-        io.kn_phase=warm;
-        if(warm&&!io.kn_padding_ready)throw std::runtime_error("K-narrow warm step before cold padding");
+        if(cold_required){
+            if(io.kn_padding_ready)++io.kn_generation;
+            io.kn_padding_ready=false;
+        }
+        // Padding belongs to the shared control window, not to one GDN layer.
+        // The first call after invalidation is cold; later layers can be warm.
+        io.kn_phase=(warm||io.kn_padding_ready)?1:0;
         return 0;
     }catch(const std::exception& e){error=e.what();return -1;}
 }
@@ -98,12 +103,11 @@ extern "C" int q36_kn_recurrent(HANDLE h,void* opaque,int layer,int bank,
             }else if(port==0){
                 io.transfer(true,(1ull<<28)*0+KN_CONTROL,KN_CONTROL_BYTES);
             }else{
-                io.transfer_at(true,uint64_t(port)*(1ull<<28)+KN_CONTROL,KN_K_BYTES,0);
-                io.transfer_at(true,uint64_t(port)*(1ull<<28)+KN_CONTROL+KN_TAIL_OFFSET,
-                               KN_TAIL_BYTES,KN_TAIL_OFFSET);
+                // alpha + value/key/beta/query are contiguous before K-column.
+                io.transfer_at(true,uint64_t(port)*(1ull<<28)+KN_CONTROL,KN_NONK_BYTES,0);
             }
         }
-        if(warm){
+        if(warm&&io.kn_witness_enabled){
             for(int port=1;port<8;++port)
                 if(!kn_zero_witness(io,port,KN_CONTROL+KN_K_OFFSET,false)){
                     ++io.kn_witness_failures;throw std::runtime_error("K-narrow warm padding witness failed");

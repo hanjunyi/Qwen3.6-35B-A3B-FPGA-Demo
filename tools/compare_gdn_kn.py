@@ -48,6 +48,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', required=True)
     parser.add_argument('--tokens', type=int, default=8)
+    parser.add_argument('--witness', action='store_true', help='Explicit warm padding readback audit')
     args = parser.parse_args()
     output = Path(args.output)
     if output.exists():
@@ -59,10 +60,11 @@ def main():
     tokens = [108386, 3837, 3709, 109266, 6115, 103724, 95974, 96359]
     tokens = [tokens[i % len(tokens)] for i in range(args.tokens)]
     report = {'created_by': 'hanjunyi', 'scope': 'same-FPGA c-full-stage vs c-k-narrow exactness',
-              'status': 'RUNNING', 'checks': []}
+              'status': 'RUNNING', 'warm_witness_enabled': args.witness, 'checks': []}
     provider = None
     try:
         with FPGA(wait_seconds=20) as board:
+            board.set_kn_witness(args.witness)
             provider = FPGALinear(assets, board, slots=24)
             expected = run_arm(board, provider, assets, 'c-full-stage', tokens)
             board_stats_before = board.stats.copy()

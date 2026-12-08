@@ -41,7 +41,7 @@ OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/generate.py \
   --max-new-tokens 64 --output runs/my_gdn_kn
 ```
 
-同板8步对照的hidden/全32head state逐位一致、START相同、witness零失败，暖步DMA字节有下降；16真实token单层、grouped/serial/reset和强制拒绝回退exact。长生成与c-full-stage的31个token ID/EOS完全一致，decode0.596vs0.592TPS；部分witness读回使DMA调用数略增，暂不宣称整体提速。CPU严格精度门槛仍FAIL。部署需带`generated_gdn_kn/`及新runtime源。`KN_REPORT.json`把GDN控制DMA、resident权重和专家读写分开记账；详细架构、验证命令、失败保留和未完成项见 **GDN_KN_ALIGNMENT.md**。
+同板8步对照的hidden/全32head state逐位一致、START相同、witness零失败，暖步DMA字节有下降；16真实token单层、grouped/serial/reset和强制拒绝回退exact。最终会话级冷padding＋连续非K control布局后，同期长生成31个token ID/EOS与c-full-stage完全一致，decode0.611vs0.596TPS（约+2.55%）、prefill0.590vs0.577TPS（约+2.29%）；单prompt结果不宣称广泛性能验收，CPU严格精度门槛仍FAIL。冷padding改为会话级一次初始化；暖步witness默认关闭，诊断可用`--gdn-kn-witness`。部署需带`generated_gdn_kn/`及新runtime源。`KN_REPORT.json`把GDN控制DMA、resident权重和专家读写分开记账；详细架构、验证命令、失败保留和未完成项见 **GDN_KN_ALIGNMENT.md**。
 
 ## MTP预测与开关（新增未提交）
 

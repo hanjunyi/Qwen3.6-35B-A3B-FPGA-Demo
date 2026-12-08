@@ -31,14 +31,14 @@
 
 ### Demo native 与 runtime
 - `runtime/native_io.inc`：新增`kn_padding_ready/kn_phase/kn_generation`、六项`q36_kn_stats`计数和显式buffer偏移的`transfer_at`；原`transfer`、`q36_io_stats`不变。
-- `runtime/gdn_kn_io.inc`：冷步32端口写+0.0 FP16并读回K-column抽样零窗；暖步port0写完整control，port1–7只更新alpha与value/key/beta/query两段，跳过K-column段；port8–31不再写。随后读回被跳过区域，任何非零bit立即失败并poison会话。设备启动全部调用`q36_kn_*_bind`生成的`model_run`，100us guard不变。
+- `runtime/gdn_kn_io.inc`：冷步32端口写+0.0 FP16并读回K-column抽样零窗；暖步port0写完整control，port1–7只写末尾K-column之前的连续非K区，port8–31不再写。`--gdn-kn-witness`或`compare_gdn_kn.py --witness`才额外读回被跳过区域；任何非零bit立即失败并poison会话。设备启动全部调用`q36_kn_*_bind`生成的`model_run`，100us guard不变。
 - `runtime/gdn_kn.py`：`verify_kn_manifest()`校验schema/header SHA/边界/地址；`KStageFullGDN(FullDeviceGDN)`保留generated_c数值图，用`q36_kn_recurrent`和`q36_kn_conv_silu_io`替换两个入口。冷/暖phase、reset和snapshot/restore extra状态由generation控制，避免恢复后复用脏padding。
 - `runtime/state_checkpoint.py`：增加`device_with_extra`分支，先恢复原FP16 state bytes/position/bank/ring，再恢复K-narrow generation/position并强制冷补零。
 - `runtime/model.py`与`tools/generate.py`：新增`c-k-narrow`选择、开板前manifest验证、research-only警告、`gdn_kn`/`KN_REPORT.json`报告。首版要求`--no-mtp`、FPGA native I/O、serial/batch MoE；拒绝CPU/Python-I/O/approx fused或device MoE组合。
 
 ### HBM 与生命周期
 - State：`0x0f000000+layer*0x42000`，40层，两bank各32 heads×4096B，3个conv history帧；与C/stage共享布局。
-- Control：`0x0e800000`，每port `0x44000`：alpha `0..0x20000`，K-column `0x20000..0x40000`，value/key/beta/query `0x40000..0x44000`。
+- Control：`0x0e800000`，每port `0x44000`：alpha `0..0x20000`，value/key/beta/query `0x20000..0x24000`，K-column `0x24000..0x44000`。非K字段连续，暖步port1–7只需一次`0x24000` H2C；图中binding地址按同一偏移传递。
 - EW scratch：decay`0x0e600000`、outer`0x0e620000`、prediction`0x0e640000`、delta`0x0e641000`、y`0x0e642000`；动态权重`0x0ef00000`；MoE/MTP区域不变。
 - 有效端口0–7对应128 channels×16 lanes；冷padding覆盖32 ports。暖步只写port0的K-column lane0值，其余lane和port保持冷步正零。
 - `c_state_io.inc`/`gdn_stage_io.inc`写同控制区时会清除`kn_padding_ready`；K-narrow reset/rollback通过`q36_kn_set_phase(...,cold_required=1)`递增generation并强制下次冷补零。
@@ -78,9 +78,16 @@ OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/compare_c1_layer.py --
 - CPU严格精度：`evidence/gdn_kn_final_cpu_accuracy_v1.json` FAIL，与原C-family同量级误差（hidden最大约4.96%、state约2.72%，门槛state0.1%），保留证据不放宽。
 - 曾暴露并修复的生命周期bug：`KStageFullGDN`初始化时父类先调用reset，以及restore后`cold_required`与warm phase冲突；两次失败证据与设计均保留，不静默回退。
 
-- 长生成：`runs/gdn_kn_long_v1`与`runs/gdn_stage_compact_long_v3`同prompt、同`--no-mtp`、同MoE/slot选项；均31 token后EOS，**生成ID完全一致**。K-narrow decode0.596TPS、prefill0.558TPS；stage decode0.592TPS、prefill0.575TPS，`KN_REPORT.json`记录30个GDN层各一次冷步、1440次暖步、witness零失败，以及resident/expert权重DMA分账。差距属同量级波动，不宣称整体提速。
+- 同期长生成：`runs/gdn_kn_contiguous_long_v1`与`runs/gdn_stage_contemporary_long_v1`同prompt、同`--no-mtp`、同MoE/slot选项；均31 token后EOS，**生成ID完全一致**。K-narrow decode0.611TPS、prefill0.590TPS；stage decode0.596TPS、prefill0.577TPS，decode约+2.55%、prefill约+2.29%。`KN_REPORT.json`记录会话级一次冷步、1469次暖步、witness零失败及resident/expert权重DMA分账。这是单prompt同条件对照，不宣称广泛性能验收或工程5 13.733TPS对齐。
 
 这些结果支持“冷/暖控制搬运与现有C数值边界逐位兼容”，**不支持**宣称工程5的13.733TPS、整机零模型DMA或广泛CPU模型精度通过。
+
+## 后续会话级优化
+
+- 冷padding改为板级会话共享：所有30个GDN层共用`kn_padding_ready/generation`，reset/rollback或其它C后端写同控制区时失效，之后第一次K-narrow调用冷初始化一次；不再每层各做一次32端口清零。`--gdn-kn-witness`和`compare_gdn_kn.py --witness`才在暖步额外读回padding窗口，默认稳态关闭。
+- 非K控制字段改为连续布局：alpha`0..0x20000`，value/key/beta/query`0x20000..0x24000`，K-column`0x24000..0x44000`；暖步port1–7只需一次`0x24000` H2C，port0写完整control。图binding地址同步使用新偏移，生成图形状/Compiler头不变。
+- 验证：`evidence/gdn_kn_contiguous_host_v1/SUMMARY.json`主机回归PASS；`gdn_kn_contiguous_witness_v1.json`与`gdn_kn_contiguous_fast_v1.json`同板8步hidden/stateexact、START相同、witness零失败、cold_calls=1。带witness 7964 DMA calls/147,479,040 B，不带witness7908 calls/147,249,664 B；相较上一版分离布局不带witness的7957 calls进一步减少49次。连续布局16token单层、grouped/serial/reset、强制拒绝回退均PASS。
+- 最终长生成`runs/gdn_kn_contiguous_long_v1`：31token后EOS，prefill0.590TPS、decode0.611TPS，cold_calls=1、warm_calls=1469、witness_failures=0；`KN_REPORT.json`分账GDN控制/模型权重/专家读写。CPU严格精度仍FAIL，证据`evidence/gdn_kn_contiguous_cpu_accuracy_v1.json`。
 
 ## 部署与限制
 

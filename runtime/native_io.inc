@@ -13,6 +13,7 @@ struct Q36NativeIO {
     uint64_t calls=0, bytes=0;
     bool gdn_stage_padding_ready=false;
     bool kn_padding_ready=false;
+    bool kn_witness_enabled=false; // Warm padding audit is explicit diagnostic.
     int kn_phase=0; // 0 cold, 1 warm
     uint64_t kn_generation=0;
     uint64_t kn_cold_calls=0,kn_warm_calls=0,kn_k_bytes=0,kn_k_beats=0,kn_witness_failures=0;
@@ -114,6 +115,10 @@ extern "C" void q36_kn_stats(void* p,uint64_t* counts) {
     auto& io=*static_cast<Q36NativeIO*>(p);
     counts[0]=io.kn_generation;counts[1]=io.kn_cold_calls;counts[2]=io.kn_warm_calls;
     counts[3]=io.kn_k_bytes;counts[4]=io.kn_k_beats;counts[5]=io.kn_witness_failures;
+}
+extern "C" int q36_kn_set_witness(void* p,int enabled) {
+    if(!p||enabled<0||enabled>1){error="Invalid K-narrow witness flag";return -1;}
+    auto& io=*static_cast<Q36NativeIO*>(p);io.kn_witness_enabled=enabled!=0;return 0;
 }
 extern "C" int q36_graph_io(HANDLE h,void* opaque,int graph,const uint64_t* parameters,
     const float* input,int chin,uint64_t input_address,const uint64_t* outputs,
