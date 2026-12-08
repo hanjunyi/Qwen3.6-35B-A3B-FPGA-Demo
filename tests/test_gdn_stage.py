@@ -42,7 +42,7 @@ class StageContracts(unittest.TestCase):
     def test_cpu_mode_rejects_staged_device_before_open(self):
         import subprocess
         run=subprocess.run([sys.executable,'-I',str(ROOT/'tools/generate.py'),
-            '--backend','cpu','--gdn-backend','c-full-stage','--output','/unused/stage-invalid'],capture_output=True,text=True)
+            '--no-mtp','--backend','cpu','--gdn-backend','c-full-stage','--output','/unused/stage-invalid'],capture_output=True,text=True)
         self.assertNotEqual(run.returncode,0)
         self.assertIn('requires FPGA',run.stderr)
 

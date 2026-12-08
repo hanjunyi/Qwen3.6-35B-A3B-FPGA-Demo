@@ -6,15 +6,15 @@ from runtime.expert_store import ExpertStore
 
 
 class ExpertCache:
-    def __init__(self, assets, board, base, slots=24, kind='decay_lfu', horizon=16):
-        self.board=board;self.base=base;self.slots=slots
-        sizes=[assets.manifest['weights']['block00.mlp.experts.0.'+p]['bytes_per_port']
+    def __init__(self, assets, board, base, slots=24, kind='decay_lfu', horizon=16, layers=40, prefix='block00'):
+        self.board=board;self.base=base;self.slots=slots;self.layers=layers
+        sizes=[assets.manifest['weights'][prefix+'.mlp.experts.0.'+p]['bytes_per_port']
                for p in ['gate_proj','up_proj','down_proj']]
         self.sizes=sizes;self.offsets=[0,sizes[0],sizes[0]+sizes[1]]
         self.stride=(sum(sizes)+4095)//4096*4096
-        self.staging=base+40*slots*self.stride;self.end=self.staging+8*self.stride
+        self.staging=base+layers*slots*self.stride;self.end=self.staging+8*self.stride
         if self.end>0x0d000000:raise MemoryError('Expert cache exceeds reserved HBM budget')
-        self.policy=ExpertPolicy(slots,kind,horizon);self.store=ExpertStore(assets,self.stride)
+        self.policy=ExpertPolicy(slots,kind,horizon,layers=layers);self.store=ExpertStore(assets,self.stride,layers=layers,prefix=prefix)
         self.events=[];self.poisoned=False;self.phase='decode';self.position=0
         self.stats={'expert_hits':0,'expert_misses':0,'evictions':0,'bypasses':0,
                     'upload_bytes':0,'dma_groups':0,'prefill_unique_experts':0}

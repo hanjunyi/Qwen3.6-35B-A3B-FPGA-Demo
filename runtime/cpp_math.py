@@ -43,6 +43,20 @@ class NativeGDN:
         state=np.empty((32,128,128),dtype=np.float32)
         self.lib.q36_cpu_gdn_state(self.handle,state.ctypes.data_as(PTR));return state
 
+    def snapshot(self):
+        self.lib.q36_cpu_gdn_snapshot.argtypes=[C.c_void_p,PTR]
+        data=np.empty(32*128*128+3*8192,np.float32)
+        if self.lib.q36_cpu_gdn_snapshot(self.handle,data.ctypes.data_as(PTR)):
+            raise RuntimeError('Native GDN snapshot failed')
+        return data,self.position
+
+    def restore(self,snapshot):
+        data,position=snapshot
+        self.lib.q36_cpu_gdn_restore.argtypes=[C.c_void_p,PTR,C.c_uint64]
+        if self.lib.q36_cpu_gdn_restore(self.handle,data.ctypes.data_as(PTR),position):
+            raise RuntimeError('Native GDN restore failed')
+        self.position=position
+
     def core(self,raw,a,b):
         args=[fp32(raw).reshape(8192),fp32(a).reshape(32),fp32(b).reshape(32)]
         out=np.empty(4096,dtype=np.float32)

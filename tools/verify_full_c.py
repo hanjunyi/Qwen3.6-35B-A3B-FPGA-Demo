@@ -48,7 +48,7 @@ def main():
                 ('sequence32','tools/test_c_state.py',['--full','--tokens','32','--output',str(output/'sequence32.json')],'synthetic_accuracy'),
                 ('execution','tools/verify_c_execution.py',['--output',str(output/'execution.json')],'execution'),
                 ('real_layer16','tools/compare_c1_layer.py',['--gdn-backend','c-full','--tokens','16','--output',str(output/'real_layer16.json')],'strict_real_accuracy'),
-                ('generation','tools/generate.py',['--backend','fpga','--gdn-backend','c-full','--expert-slots','86',
+                ('generation','tools/generate.py',['--no-mtp','--backend','fpga','--gdn-backend','c-full','--expert-slots','86',
                     '--fpga-wait-seconds','20','--prompt','你好，请用一句话介绍自己。','--max-new-tokens','64',
                     '--output',str(output/'generation')],'generation_performance'),
             ]

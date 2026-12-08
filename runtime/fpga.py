@@ -38,6 +38,12 @@ class FPGA:
         self.lib.q36_lm_native.argtypes=[C.c_void_p,C.c_void_p,C.POINTER(C.c_float),C.c_uint64,C.c_uint64,
             C.c_uint64,C.c_uint64,C.POINTER(C.c_int),C.POINTER(C.c_float)]
         self.lib.q36_lm_native.restype=C.c_int
+        self.lib.q36_mtp_head_rows.argtypes=[C.c_void_p,C.c_void_p,C.POINTER(C.c_float),C.c_int,
+            C.c_uint64,C.c_uint64,C.POINTER(C.c_int)]
+        self.lib.q36_mtp_head_rows.restype=C.c_int
+        self.lib.q36_mtp_norm_rows.argtypes=[C.c_void_p,C.c_void_p,C.POINTER(C.c_float),C.c_int,
+            C.c_uint64,C.POINTER(C.c_float)]
+        self.lib.q36_mtp_norm_rows.restype=C.c_int
         self.lib.q36_expert_native.argtypes=[C.c_void_p,C.c_void_p,C.POINTER(C.c_float),C.POINTER(C.c_uint64),
             C.c_uint64,C.c_uint64,C.POINTER(C.c_float)]
         self.lib.q36_expert_native.restype=C.c_int
@@ -268,6 +274,27 @@ class FPGA:
         self.stats['moe_device_adds']=self.stats.get('moe_device_adds',0)+7
         if not np.isfinite(result).all():self.poisoned=True;raise ValueError('Nonfinite device MoE sum')
         return result
+
+    def mtp_norm_rows(self,hidden,norm):
+        hidden=np.ascontiguousarray(hidden,dtype=np.float32).reshape(-1,2048)
+        if not self.native_io or not 1<=len(hidden)<=9:raise ValueError('Invalid multirow norm')
+        result=np.empty_like(hidden)
+        self._record_native(lambda:self.lib.q36_mtp_norm_rows(self.handle,self.io_handle,
+            hidden.ctypes.data_as(C.POINTER(C.c_float)),len(hidden),norm,result.ctypes.data_as(C.POINTER(C.c_float))))
+        if not np.isfinite(result).all():self.poisoned=True;raise ValueError('Nonfinite multirow norm')
+        return result
+
+    def mtp_head_rows(self,hidden,weight,bn):
+        hidden=np.ascontiguousarray(hidden,dtype=np.float32).reshape(-1,2048)
+        if not self.native_io or not 1<=len(hidden)<=9 or not np.isfinite(hidden).all():
+            raise ValueError('Invalid multi-row MTP hidden')
+        ids=np.empty(len(hidden),dtype=np.int32)
+        self._record_native(lambda:self.lib.q36_mtp_head_rows(self.handle,self.io_handle,
+            hidden.ctypes.data_as(C.POINTER(C.c_float)),len(hidden),weight,bn,
+            ids.ctypes.data_as(C.POINTER(C.c_int))))
+        self.stats['mtp_head_row_calls']=self.stats.get('mtp_head_row_calls',0)+1
+        self.stats['mvms']+=243
+        return ids.tolist()
 
     def expert_fused(self,x,parameters):
         x=np.ascontiguousarray(x,dtype=np.float32);result=np.empty(2048,dtype=np.float32)

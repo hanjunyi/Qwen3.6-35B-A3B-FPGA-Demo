@@ -7,7 +7,7 @@
 
 已经包含：本地 backend.build 头文件、FPGA HAL、CPU GDN/attention、全部文本量化打包权重、norm、BF16 embedding、GDN参数和tokenizer。没有指向旧工程的运行期symlink。
 
-迁移需保留 `assets/`、`generated/`、`generated_opt/`、`generated_c/`、`generated_c1/`、`generated_moe/`、`generated_gdn_fast/`、`runtime/`、`tools/`；可排除 `.git/`、`archive/`、`packed/`（旧原型缓存）、`build/`、`runs/`、`evidence/`。Git不包含assets，需单独复制部署数据。目标机器重新build。
+迁移需保留 `assets/`、`generated/`、`generated_opt/`、`generated_c/`、`generated_c1/`、`generated_moe/`、`generated_gdn_fast/`、`generated_mtp/`、`runtime/`、`tools/`；可排除 `.git/`、`archive/`、`packed/`（旧原型缓存）、`build/`、`runs/`、`evidence/`。Git不包含assets，需单独复制部署数据。目标机器重新build。
 
 `assets/weights`约16.9GiB（31,141矩阵）；embedding约970MiB；新增 `assets/experts_packed` 为按层索引的专家SSD存储，约15.9GiB。当前保留矩阵文件供CPU对拍，部署需包含两者，不是只复制源码。
 
@@ -23,9 +23,28 @@ OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/generate.py \
   --output runs/my_chat
 ```
 
-输出目录必须不存在。`--backend cpu`使用相同本地量化权重参考；`--ids`只用于绕过模板的原始token测试。batch=1、greedy、context<=2048，纯文本；vision/MTP不支持。
+输出目录必须不存在。`--backend cpu --no-mtp`使用相同本地量化权重参考；`--ids`只用于绕过模板的原始token测试。batch=1、greedy、context<=2048，纯文本；vision不支持。MTP默认开启（2草稿、主模型校验），可 `--no-mtp`关闭；详见下节。
 
 板测默认选CPU14；若目标进程可用核中没有CPU14，自动选首个可用核，并记录实际affinity。可用 `QWEN36_CPU=<核号>` 指定，或 `QWEN36_CPU=inherit` 保持原绑核；跨机器性能不能直接比较。禁止并发操作同一FPGA，使用shared flock和设备占用检查。不重烧bitstream、不改系统配置。
+
+## MTP预测与开关（新增未提交）
+
+默认MTP开启，每轮最多2个草稿，`--mtp-steps 1..8`可配置；`--no-mtp`完全关闭，普通greedy不加载MTP资产。MTP是实际量化FC＋full-attention/MoE预测层，共享本地embedding/LMhead；草稿必须由主模型校验，不直接输出。
+
+```bash
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/generate.py \
+ --backend fpga --gdn-backend numpy --moe-backend batch --moe-prefill-groups \
+ --expert-slots 85 --mtp-steps 2 --fpga-wait-seconds 120 \
+ --prompt '你好，请用一句话介绍自己。' --max-new-tokens 32 --output runs/my_mtp
+```
+
+MTP开启当前缓存上限85，关闭可86；不静默降槽数。默认`--mtp-verify serial`使用原greedy决策，首拒绝立即停止。实验`--mtp-verify batch`保留全部candidatehidden、多行LMhead读取每行Argmax，拒绝后恢复GDN/history/KV并重放接受输入。1/2/3/9行LN/head验证通过，批量模式数值/性能需独立验收，不默认。
+
+**MTP目前没有提速**：同介绍prompt关闭1.437TPS、默认2草稿serial1.286TPS，27个输出ID相同，接受率约43%。1/3步另一prompt输出前缀一致，强制拒绝numpy/cpp/FPGAstate回退验证通过。可关闭此功能使用更快的普通greedy；原C精度问题仍存在。
+
+部署需带 `assets/mtp/`（本地778矩阵、7norm、独立专家pack）和 `generated_mtp/`，目标机器重建HAL，无Quant/模型/Compiler依赖。缺资产会在设备打开前提示导入工具或关闭开关。CPU/Python-I/O请`--no-mtp`；MTP已验证GDN组合限定numpy/cpp/c-full-stage，其余组合明确拒绝。完整逻辑、失败证据、计时口径见 **MTP_DEVELOPMENT_LOG.md**。
+
+历史GDN/MoE速度命令均是在MTP关闭时测得：复测时加`--no-mtp`以保持同条件，不能将草稿额外工作混入那些基线。
 
 ## 真正的旧式编译链对接
 

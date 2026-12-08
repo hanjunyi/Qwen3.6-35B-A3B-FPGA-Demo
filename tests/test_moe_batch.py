@@ -88,7 +88,7 @@ class BatchTests(unittest.TestCase):
     def test_new_cli_rejects_incompatible_cpu_mode_before_device_open(self):
         import subprocess
         result=subprocess.run([sys.executable,'-I',str(ROOT/'tools/generate.py'),
-            '--backend','cpu','--moe-backend','batch','--output','/unused/moe-invalid'],capture_output=True,text=True)
+            '--no-mtp','--backend','cpu','--moe-backend','batch','--output','/unused/moe-invalid'],capture_output=True,text=True)
         self.assertNotEqual(result.returncode,0)
         self.assertIn('Batch MoE requires FPGA native I/O',result.stderr)
 

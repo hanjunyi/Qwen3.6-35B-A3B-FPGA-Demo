@@ -36,9 +36,23 @@ def main():
                    help='batch: exact CPU activation/coalesced DMA; device: experimental FP16 BN routing/device sum; serial: baseline')
     p.add_argument('--moe-prefill-groups',action='store_true',help='Coalesce tasks across simultaneously pinned experts; exact batch prefill only')
     p.add_argument('--fused-experts',action='store_true',help='Experimental NPU SiLU/mul/down expert chain; requires accuracy validation')
+    p.add_argument('--mtp',action=argparse.BooleanOptionalAction,default=True,
+                   help='Enable verified MTP drafts (default on); --no-mtp keeps ordinary greedy')
+    p.add_argument('--mtp-steps',type=int,default=2,help='Draft tokens per round,1..8 (default2)')
+    p.add_argument('--mtp-verify',choices=['serial','batch'],default='serial',
+                   help='serial preserves main greedy decisions; batch multirow LMhead is experimental')
     p.add_argument('--debug-clear',action='store_true',help='Clear all outputs before execution (diagnostic only)')
     p.add_argument('--output',required=True)
     args=p.parse_args()
+    if not 1<=args.mtp_steps<=8:raise ValueError('--mtp-steps must be1..8')
+    if args.mtp and (args.fused_experts or args.moe_backend=='device'):
+        raise ValueError('MTP with approximate fused/device MoE is not validated; use serial/batch MoE or --no-mtp')
+    if args.mtp and args.full_logits:
+        raise ValueError('MTP full-logits diagnostic not supported; use --no-mtp for full logits')
+    if args.mtp and (args.backend!='fpga' or args.python_io):
+        raise ValueError('MTP currently requires FPGA native I/O; use --no-mtp for CPU/Python-I/O')
+    if args.mtp and args.gdn_backend not in ('numpy','cpp','c-full-stage'):
+        raise ValueError('MTP GDN combination not validated; select numpy/cpp/c-full-stage or use --no-mtp')
     if args.moe_backend in ('batch','device') and (args.backend!='fpga' or args.python_io or args.fused_experts):
         raise ValueError('Batch MoE requires FPGA native I/O; cannot combine with fused experts')
     if args.moe_prefill_groups and (args.moe_backend!='batch' or args.serial_prefill):
@@ -67,7 +81,12 @@ def main():
               'Piecewise activation/epsilon correction may change routing; '
               'full scheme C and speed improvement are NOT validated.',flush=True)
     from transformers import AutoTokenizer
-    assets=Assets();tokenizer=AutoTokenizer.from_pretrained(str(assets.tokenizer),local_files_only=True)
+    assets=Assets()
+    if args.mtp:
+        from runtime.mtp_assets import MTPAssets
+        mtp_assets=MTPAssets(assets)
+    else:mtp_assets=None
+    tokenizer=AutoTokenizer.from_pretrained(str(assets.tokenizer),local_files_only=True)
     ids=[int(x) for x in args.ids.split(',')] if args.ids else tokenizer.apply_chat_template(
         [{'role':'user','content':args.prompt}],tokenize=True,add_generation_prompt=True,enable_thinking=False,return_dict=False)
     if hasattr(ids,'keys'):ids=ids['input_ids']
@@ -84,14 +103,16 @@ def main():
             'gdn_experimental':args.gdn_backend.startswith('c') and args.gdn_backend!='cpp',
             'prompt_ids':ids,'generated_ids':[],
             'cpu_affinity':sorted(os.sched_getaffinity(0)),'status':'RUNNING','steps':[],
-            'speed_definition':'prefill=prompt decoder tokens/time; decode=feedback decoder+LM head+argmax, excludes first-token head and output I/O',
+            'speed_definition':('prefill=prompt target decoder tokens/time; MTP prefill sync separate; decode=verified feedback tokens/(draft+verify+rollback+sync+checkpoint walltime), excludes first-token head/output I/O' if args.mtp else
+                                'prefill=prompt decoder tokens/time; decode=feedback decoder+LM head+argmax, excludes first-token head and output I/O'),
             'grouped_prefill':not args.serial_prefill and args.moe_backend!='device',
             'moe_prefill_groups':args.moe_prefill_groups,'moe_experimental':args.moe_backend=='device'}
-    board=None;provider=None;request=time.perf_counter()
+    board=None;provider=None;draft_model=None;request=time.perf_counter()
+    report['mtp']={'enabled':args.mtp,'draft_steps':args.mtp_steps,'verification':args.mtp_verify}
     try:
         setup=time.perf_counter()
         if args.backend=='fpga':
-            board=FPGA(native_io=not args.python_io,debug_clear=args.debug_clear,wait_seconds=args.fpga_wait_seconds);provider=FPGALinear(assets,board,args.expert_slots,args.cache_policy,args.cache_horizon,c1_fused=args.gdn_backend=='c1-fused')
+            board=FPGA(native_io=not args.python_io,debug_clear=args.debug_clear,wait_seconds=args.fpga_wait_seconds);provider=FPGALinear(assets,board,args.expert_slots,args.cache_policy,args.cache_horizon,c1_fused=args.gdn_backend=='c1-fused',mtp_assets=mtp_assets)
             report['optimization']={'native_io':not args.python_io,'debug_clear':args.debug_clear,
                                     'hardware_argmax':not args.python_io and not args.full_logits,
                                     'fused_experts':args.fused_experts,'moe_backend':args.moe_backend}
@@ -103,9 +124,13 @@ def main():
             report['gdn_state_layout']={'base':0x0f000000,'layer_stride':0x42000,'layers':40,
                                         'heads':32,'banks':2,'dtype':'FP16','state_scale':1024.,
                                         'query_scale':16.,'constant_epsilon_channel':args.gdn_backend in ('c-full','c-full-stage')}
+        if args.mtp:
+            from runtime.mtp_assets import MTPFPGALinear
+            from runtime.mtp import MTPPredictor
+            draft_model=MTPPredictor(mtp_assets,MTPFPGALinear(mtp_assets,provider))
         report['setup_s']=time.perf_counter()-setup
-        print(f'SETUP: {report["setup_s"]:.3f} s (resident/shared weights and cache preparation)',flush=True)
-        prefill=time.perf_counter();done=0
+        print(f'SETUP: {report["setup_s"]:.3f} s (resident/shared/MTP weights and cache preparation)',flush=True)
+        prefill=time.perf_counter();done=0;prompt_rows=[]
         for first in range(0,len(ids),args.prefill_chunk):
             chunk=ids[first:first+args.prefill_chunk];tick=time.perf_counter()
             if board:provider.cache.phase='prefill';provider.cache.position=first
@@ -113,12 +138,53 @@ def main():
                 for offset,t in enumerate(chunk):
                     if board:provider.cache.position=first+offset
                     hidden=model.step_hidden(t)
-            else:hidden=model.prefill(chunk)
+                    if args.mtp:prompt_rows.append(hidden.copy())
+            else:
+                values=model.prefill(chunk,return_all=args.mtp)
+                if args.mtp:prompt_rows.extend(values);hidden=values[-1]
+                else:hidden=values
             elapsed=time.perf_counter()-tick;done+=len(chunk)
             print(f'PREFILL {done}/{len(ids)}: {elapsed:.3f} s, {len(chunk)/elapsed:.3f} tokens/s',flush=True)
         report['prefill_s']=time.perf_counter()-prefill
         report['prefill_tokens_per_s']=len(ids)/report['prefill_s']
         print(format_phase('PREFILL TOTAL',len(ids),report['prefill_s']),flush=True)
+        if args.mtp:
+            from runtime.speculative import SpeculativeDecoder
+            t=time.perf_counter()
+            speculation=SpeculativeDecoder(model,draft_model,ids,np.stack(prompt_rows),args.mtp_steps,args.mtp_verify)
+            report['mtp_prefill_sync_s']=time.perf_counter()-t
+            tick=time.perf_counter();token=speculation.first()
+            report['first_token_head_s']=time.perf_counter()-tick;report['ttft_s']=time.perf_counter()-request
+            report['generated_ids'].append(token);decode_times=[];feedback_tokens=0
+            print(f'FIRST TOKEN: head={report["first_token_head_s"]:.3f}s, TTFT={report["ttft_s"]:.3f}s; id={token}',flush=True)
+            print(tokenizer.decode(report['generated_ids'],skip_special_tokens=True),flush=True)
+            while len(report['generated_ids'])<args.max_new_tokens and report['generated_ids'][-1] not in {248044,248046}:
+                tick=time.perf_counter();emitted=speculation.round(args.max_new_tokens-len(report['generated_ids']))
+                elapsed=time.perf_counter()-tick
+                if not emitted:break
+                report['generated_ids'].extend(emitted);decode_times.append(elapsed);feedback_tokens+=len(emitted)
+                report['text']=tokenizer.decode(report['generated_ids'],skip_special_tokens=True)
+                report['steps'].append({'mtp_round':speculation.stats['rounds'],'ids':emitted,'seconds':elapsed})
+                report['mtp'].update(speculation.report())
+                print(f'MTP ROUND: {len(emitted)} verified tokens, {elapsed:.3f}s, {len(emitted)/elapsed:.3f} tokens/s',flush=True)
+                print(report['text'],flush=True)
+                (output/'run.json').write_text(json.dumps(report,indent=2,ensure_ascii=False)+'\n')
+            report['text']=tokenizer.decode(report['generated_ids'],skip_special_tokens=True)
+            report['mtp'].update(speculation.report())
+            report['decode_tokens']=feedback_tokens;report['decode_s']=sum(decode_times)
+            report['decode_tokens_per_s']=feedback_tokens/sum(decode_times) if decode_times else None
+            report['status']='COMPLETED';report['model_stats']=model.stats;report['linear_stats']=provider.stats
+            report['board_stats']=board.stats;report['mtp_model_stats']=draft_model.stats
+            report['expert_cache_stats']=provider.cache.stats;report['expert_store_stats']=provider.cache.store.stats
+            report['mtp_expert_cache_stats']=draft_model.linear.cache.stats
+            report['mtp_linear_stats']=draft_model.linear.stats
+            (output/'expert_cache.json').write_text(json.dumps({'created_by':'hanjunyi','events':provider.cache.events},indent=2)+'\n')
+            summary=format_phase('DECODE TOTAL',feedback_tokens,sum(decode_times))
+            print(summary,flush=True)
+            (output/'PERFORMANCE.txt').write_text('Created by hanjunyi\n'+format_phase('PREFILL TOTAL',len(ids),report['prefill_s'])+'\n'+summary+'\n'+
+                f'SETUP: {report["setup_s"]:.3f}s\nMTP PREFILL SYNC: {report["mtp_prefill_sync_s"]:.3f}s\nTTFT: {report["ttft_s"]:.3f}s\n')
+            (output/'OUTPUT.txt').write_text('Created by hanjunyi\n'+report['text']+'\n')
+            return
         decode_times=[]
         for step in range(args.max_new_tokens):
             tick=time.perf_counter()
@@ -158,6 +224,7 @@ def main():
         report['wall_s']=time.perf_counter()-request
         (output/'run.json').write_text(json.dumps(report,indent=2,ensure_ascii=False)+'\n')
         if 'model' in locals():model.close()
+        if draft_model:draft_model.close()
         if provider:provider.close()
         if board:board.close()
 

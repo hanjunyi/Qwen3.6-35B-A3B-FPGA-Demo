@@ -128,7 +128,7 @@ class Decoder:
         self.stats['moe_total_s']=self.stats.get('moe_total_s',0.)+time.perf_counter()-moe_started
         return output
 
-    def prefill(self,tokens):
+    def prefill(self,tokens,return_all=False):
         """Layer-major prefill; each union routed expert loads once per layer.
 
         GDN/KV updates remain chronological within each layer. Expert execution
@@ -139,10 +139,11 @@ class Decoder:
         if self.moe_backend=='device':
             # Each token uses the same weighted-down/device-sum arithmetic as
             # decode; no silent exact-batch prefill followed by approximate decode.
+            rows=[]
             for token in tokens:
                 self.linear.cache.position=self.position
-                hidden=self.step_hidden(token)
-            return hidden
+                hidden=self.step_hidden(token);rows.append(hidden)
+            return np.stack(rows) if return_all else hidden
         hidden=np.stack([self.assets.embedding(t).astype(np.float16).astype(np.float32) for t in tokens])
         for layer in self.layers:
             p=f'block{layer:02d}';attention=[]
@@ -210,7 +211,7 @@ class Decoder:
             self.last_routes[layer]=(ids[-1].tolist(),weights[-1].tolist())
             self.stats['moe_total_s']=self.stats.get('moe_total_s',0.)+time.perf_counter()-moe_started
         self.position+=len(tokens);self.stats['tokens']+=len(tokens)
-        return hidden[-1]
+        return hidden if return_all else hidden[-1]
 
     def step_hidden(self,token,callback=None):
         hidden=self.assets.embedding(token).astype(np.float16).astype(np.float32)
@@ -219,6 +220,9 @@ class Decoder:
             if callback:callback(layer,hidden,self.last_routes[layer])
         self.position+=1;self.stats['tokens']+=1
         return hidden
+
+    def normalized_hidden(self,hidden):
+        return rms_norm(hidden,self.assets.norm('model.norm',2048)).astype(np.float16).astype(np.float32)
 
     def lm_token(self,hidden,read_logits=False):
         normalized=rms_norm(hidden,self.assets.norm('model.norm',2048)).astype(np.float16)

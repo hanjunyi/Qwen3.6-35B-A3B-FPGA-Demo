@@ -73,6 +73,16 @@ Updated: 2026-12-07
 - CPUreferencegateFAILunchangedhiddenmax4.961%,statemax2.721%, threshold0.1%notrelaxed. Stageequivalencenotaccuracyacceptance.
 - DetailsGDN_SPEEDUP_LOG.md, deployrequiresgenerated_gdn_fastandlocalnewruntime.
 
+## MTP integration (2026-12-08, new uncommitted work)
+
+- User provided Quant/all_weights/mtp and two untracked Compilerreferencefiles, preserved unchanged. Imported778quantizedmatrices+7checkpointnorms into localassets/mtp, independent deploy, sourceimmutable.
+- Actual singleMTP fullattention/MoE predictor, shiftedtoken/targetnormalizedhidden pairs, recursive normalizeddraft hidden, sharedembedding/LMhead. Defaulton2drafts, --mtp-steps1..8, --no-mtp preservesordinarygreedy.
+- IndependentroutedMTPcache8slots+8staging; newHBMreservation decreasesmainmax86→85whenenabled, no silentdownsize. OffdoesnotloadMTPassetsorreserveHBM.
+- CompilerallrowsLN/head1..9, no gather; nativeperrowstreamargmax, notsingleR40. Host/nodepipelineunchanged. MultirowdeviceLN/headtestsPASS, batchverificationexperimental, serialdefaultexactmaindecisions.
+- Forcedrejectionnumpy/cpp/stagedHBMGDNsnapshotrollback andnextdecodehiddenexact; EOS/partialacceptance/budgettestsPASS, cleanMTPcompiler/DemobuildPASS.
+- Intro27tokensEOSon/offIDsexact; MTP2serialdecode1.286TPS vsOff1.437TPS, acceptance12/28. Sky1/3step16tokenprefixIDsexact. FunctionimplementedbutNOTspeedupgrade. Cexistingaccuracyfailuresunchanged.
+- DetailsMTP_DEVELOPMENT_LOG.md; migrationrequiresassets/mtpandgenerated_mtp. Nocommit/push. HistoricalMoE/GDNbenchcommandsnowneed--no-mtp.
+
 ## Explicit limitations / next work
 
 - Scheme A execution works for tested short chat; broad quality, raw-token discrepancies and long-context accuracy unresolved.

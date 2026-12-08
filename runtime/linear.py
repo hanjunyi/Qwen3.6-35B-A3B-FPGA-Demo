@@ -26,7 +26,7 @@ class CPULinear:
 
 
 class FPGALinear:
-    def __init__(self,assets,board,slots=24,policy='decay_lfu',horizon=16,c1_fused=False):
+    def __init__(self,assets,board,slots=24,policy='decay_lfu',horizon=16,c1_fused=False,mtp_assets=None):
         self.assets,self.board=assets,board;self.resident={};self.bn={};self.active={}
         self.c1_fused=c1_fused;self.c1_expanded={}
         self.stats={'calls':0,'resident_bytes':0,'resident_load_s':0.,'subgraphs':0}
@@ -49,7 +49,11 @@ class FPGALinear:
         expert_bytes=sum(assets.manifest['weights']['block00.mlp.experts.0.'+p]['bytes_per_port']
                          for p in ['gate_proj','up_proj','down_proj'])
         expert_stride=(expert_bytes+4095)//4096*4096
-        self.max_slots=(0x0d000000-cache_base-8*expert_stride)//(40*expert_stride)
+        mtp_bytes=0
+        if mtp_assets is not None:
+            from runtime.mtp_assets import mtp_reservation
+            _,_,mtp_bytes=mtp_reservation(mtp_assets,0)
+        self.max_slots=(0x0d000000-cache_base-8*expert_stride-mtp_bytes)//(40*expert_stride)
         if not 8<=slots<=self.max_slots:
             raise ValueError(f'--expert-slots must be8..{self.max_slots} for the current HBM layout')
         self.cache=ExpertCache(assets,board,cache_base,slots,policy,horizon)
@@ -91,6 +95,10 @@ class FPGALinear:
                      'expert_slots_per_layer':slots,'max_expert_slots_per_layer':self.max_slots,'expert_slot_bytes_per_port':self.cache.stride,
                      'staging_base':self.cache.staging,'cache_end':self.cache.end,'scratch_base':0x0e000000,
                      'shared_experts':'resident; always executed; never routed/evicted','policy':policy}
+        if mtp_assets is not None:
+            self.layout['mtp_start']=self.cache.end
+            self.layout['mtp_end']=self.cache.end+mtp_bytes
+            if self.layout['mtp_end']>0x0d000000:raise MemoryError('MTP/expert HBM budget overflow')
 
     def argmax(self,x,read_logits=False):
         data,factor=self._scaled(x)

@@ -34,6 +34,20 @@ extern "C" void q36_cpu_gdn_reset(void* p){
 extern "C" void q36_cpu_gdn_state(void* p,float* out){
     auto& g=*static_cast<GDNState*>(p);std::memcpy(out,g.state.data(),g.state.size()*sizeof(float));
 }
+extern "C" int q36_cpu_gdn_snapshot(void* p,float* out){
+    if(!p||!out)return -1;
+    auto& g=*static_cast<GDNState*>(p);
+    std::memcpy(out,g.state.data(),g.state.size()*sizeof(float));
+    std::memcpy(out+g.state.size(),g.history.data(),g.history.size()*sizeof(float));
+    return 0;
+}
+extern "C" int q36_cpu_gdn_restore(void* p,const float* in,uint64_t position){
+    if(!p||!in)return -1;
+    auto& g=*static_cast<GDNState*>(p);
+    std::memcpy(g.state.data(),in,g.state.size()*sizeof(float));
+    std::memcpy(g.history.data(),in+g.state.size(),g.history.size()*sizeof(float));g.position=position;
+    return 0;
+}
 static int gdn_step(void* p,const float* raw,const float* z,
                     const float* a,const float* b,float* out,bool core_only){
     try {

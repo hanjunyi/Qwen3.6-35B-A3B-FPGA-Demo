@@ -14,11 +14,11 @@ def aligned_array(shape):
 
 
 class ExpertStore:
-    def __init__(self, assets, stride, batch=8, coalesce=True):
+    def __init__(self, assets, stride, batch=8, coalesce=True, layers=40, prefix='block00'):
         self.assets=assets;self.root=assets.root/'experts_packed'
         metadata=json.loads((self.root/'index.json').read_text())
         self.sizes=metadata['projection_bytes_per_port'];self.record_bytes=sum(self.sizes)
-        expected=[assets.manifest['weights']['block00.mlp.experts.0.'+p]['bytes_per_port']
+        expected=[assets.manifest['weights'][prefix+'.mlp.experts.0.'+p]['bytes_per_port']
                   for p in ['gate_proj','up_proj','down_proj']]
         if metadata.get('format')!='expert-port-gate-up-down-v1' or metadata.get('ports')!=32 or self.sizes!=expected:
             raise ValueError('Expert store format/projection sizes do not match deployment assets')
@@ -28,12 +28,13 @@ class ExpertStore:
         self.buffer=aligned_array((32,batch,stride));self.buffer.fill(0)
         self.stats={'read_calls':0,'read_bytes':0,'read_s':0.,'merged_reads':0,'short_reads':0}
         self.batch=batch
-        if metadata['experts']!=256 or metadata['layers']!=40:raise ValueError('Expert pack geometry mismatch')
+        self.layers=layers
+        if metadata['experts']!=256 or metadata['layers']!=layers:raise ValueError('Expert pack geometry mismatch')
     def close(self):
         for fd in self.fds.values():os.close(fd)
         self.fds.clear()
     def read(self,layer,ids):
-        if not 1<=len(ids)<=self.batch or any(not 0<=e<256 for e in ids):raise ValueError('Invalid expert read')
+        if not 0<=layer<self.layers or not 1<=len(ids)<=self.batch or any(not 0<=e<256 for e in ids):raise ValueError('Invalid expert read')
         if layer not in self.fds:
             path=self.root/f'BLOCK{layer:02d}.pack'
             fd=os.open(path,os.O_RDONLY|os.O_CLOEXEC)
