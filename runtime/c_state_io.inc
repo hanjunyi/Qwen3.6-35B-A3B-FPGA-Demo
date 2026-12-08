@@ -44,6 +44,7 @@ extern "C" int q36_c_recurrent(HANDLE h,void* opaque,int layer,int bank,
         auto& io=*static_cast<Q36NativeIO*>(opaque);
         const size_t n=32*C_RECORD;io.reserve(n);
         io.gdn_stage_padding_ready=false; // Original layout writes shared control region.
+        io.kn_padding_ready=false;io.kn_phase=0; // K-narrow cold padding no longer valid.
         constexpr float SCALE=1024.f,Q_SCALE=16.f;
         for(int port=0;port<32;++port){
             auto* p=io.buffer+(C_CONTROL&4095);memset(p,0,n);

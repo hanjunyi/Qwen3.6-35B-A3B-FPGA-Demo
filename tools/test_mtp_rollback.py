@@ -29,14 +29,17 @@ class WrongDraft:
 
 def equal_state(a,b):
     if isinstance(a,np.ndarray):return np.array_equal(a,b)
-    if isinstance(a,dict):return a.keys()==b.keys() and all(equal_state(a[k],b[k]) for k in a)
+    if isinstance(a,dict):
+        # Native padding generation is a session epoch, not target-model state.
+        keys=[k for k in a if k!='generation']
+        return set(keys)=={k for k in b if k!='generation'} and all(equal_state(a[k],b[k]) for k in keys)
     if isinstance(a,(tuple,list)):return len(a)==len(b) and all(equal_state(x,y) for x,y in zip(a,b))
     return a==b
 
 
 def main():
     p=argparse.ArgumentParser();p.add_argument('--output',required=True)
-    p.add_argument('--gdn-backend',choices=['numpy','cpp','c-full-stage','c-hybrid'],default='numpy')
+    p.add_argument('--gdn-backend',choices=['numpy','cpp','c-full-stage','c-hybrid','c-k-narrow'],default='numpy')
     a=p.parse_args();out=Path(a.output)
     if out.exists():raise FileExistsError(out)
     bind_cpu();report={'created_by':'hanjunyi','scope':'forced rejection exact target-state rollback','backend':a.gdn_backend,'status':'RUNNING'}

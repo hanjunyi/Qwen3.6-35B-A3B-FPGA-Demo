@@ -13,6 +13,12 @@ OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/generate.py --backend 
 MTP必须带assets/mtp和generated_mtp部署，开启缓存上限85，关闭仍86；详情MTP_DEVELOPMENT_LOG.md。
 下面历史MoE/GDN命令需加--no-mtp保持原测速条件，尤其86slot必须关闭MTP。
 
+工程5 GDN优化对齐 c-k-narrow（新增未提交，研究后端）：
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/generate.py --no-mtp --backend fpga --gdn-backend c-k-narrow --moe-backend batch --moe-prefill-groups --expert-slots 86 --fpga-wait-seconds 120 --prompt '你好，请用一句话介绍自己。' --max-new-tokens 64 --output runs/my_gdn_kn
+冷步全端口正零padding，暖步只让1/8有效端口承载K-column；recurrence START与c-full-stage相同，100us保护不变。
+同板8步hidden/stateexact、witness零失败，暖步DMA字节下降；长生成31ID/EOS与c-full-stage一致，decode0.596vs0.592TPS；witness读回使部分DMA调用数略增，暂不宣称整体提速，CPU严格精度仍FAIL。
+必须带generated_gdn_kn部署，要求--no-mtp/FPGA native I/O；架构对齐而非工程5bit-exact移植，详情GDN_KN_ALIGNMENT.md。
+
 GDN阶段合批（用户已提交，完整C的NPU路径，不是A）：
 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/generate.py --no-mtp --backend fpga --gdn-backend c-full-stage --moe-backend batch --moe-prefill-groups --expert-slots 86 --fpga-wait-seconds 120 --prompt '你好，请用一句话介绍自己。' --max-new-tokens 32 --output runs/my_gdn_stage
 同条件原C对照改--gdn-backend c-full；decode0.422→0.592TPS，31ID一致，仍慢于A。

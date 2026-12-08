@@ -7,7 +7,7 @@
 
 已经包含：本地 backend.build 头文件、FPGA HAL、CPU GDN/attention、全部文本量化打包权重、norm、BF16 embedding、GDN参数和tokenizer。没有指向旧工程的运行期symlink。
 
-迁移需保留 `assets/`、`generated/`、`generated_opt/`、`generated_c/`、`generated_c1/`、`generated_moe/`、`generated_gdn_fast/`、`generated_mtp/`、`runtime/`、`tools/`；可排除 `.git/`、`archive/`、`packed/`（旧原型缓存）、`build/`、`runs/`、`evidence/`。Git不包含assets，需单独复制部署数据。目标机器重新build。
+迁移需保留 `assets/`、`generated/`、`generated_opt/`、`generated_c/`、`generated_c1/`、`generated_moe/`、`generated_gdn_fast/`、`generated_gdn_kn/`、`generated_mtp/`、`runtime/`、`tools/`；可排除 `.git/`、`archive/`、`packed/`（旧原型缓存）、`build/`、`runs/`、`evidence/`。Git不包含assets，需单独复制部署数据。目标机器重新build。
 
 `assets/weights`约16.9GiB（31,141矩阵）；embedding约970MiB；新增 `assets/experts_packed` 为按层索引的专家SSD存储，约15.9GiB。当前保留矩阵文件供CPU对拍，部署需包含两者，不是只复制源码。
 
@@ -26,6 +26,22 @@ OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/generate.py \
 输出目录必须不存在。`--backend cpu --no-mtp`使用相同本地量化权重参考；`--ids`只用于绕过模板的原始token测试。batch=1、greedy、context<=2048，纯文本；vision不支持。MTP默认开启（2草稿、主模型校验），可 `--no-mtp`关闭；详见下节。
 
 板测默认选CPU14；若目标进程可用核中没有CPU14，自动选首个可用核，并记录实际affinity。可用 `QWEN36_CPU=<核号>` 指定，或 `QWEN36_CPU=inherit` 保持原绑核；跨机器性能不能直接比较。禁止并发操作同一FPGA，使用shared flock和设备占用检查。不重烧bitstream、不改系统配置。
+
+## 工程5 GDN优化对齐：c-k-narrow（新增未提交，研究后端）
+
+工程5 `vhk158_text24_release_20261208` 是另一台VHK158机器上完成的Qwen3.5-2B Text24研发版，交付包不含可移植C++/RTL，核心是绑定固定PDI/QDMA/valid18/T64的冻结AUX计划与板端收据。按用户授权只读取了远端缺失源码到独立本地目录，未修改远端代码。当前实现是**架构对齐**，不是工程5的bit-exact移植，不宣称复现13.733TPS或整机零模型DMA。
+
+新增可选 `--gdn-backend c-k-narrow`：冷步建立`0x0e800000`控制区正零padding，暖步只让1个有效端口承载K-column（当前128维head共8有效端口，故为`8→1`），其他端口复用冷步零值；图仍来自`adr → infer_type → backend.build`，启动数与`c-full-stage`相同，100us保护不变。默认`numpy`方案A保持不变；首版要求`--no-mtp`和FPGA native I/O。
+
+```bash
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/generate.py \
+  --no-mtp --backend fpga --gdn-backend c-k-narrow \
+  --moe-backend batch --moe-prefill-groups --expert-slots 86 \
+  --fpga-wait-seconds 120 --prompt '你好，请用一句话介绍自己。' \
+  --max-new-tokens 64 --output runs/my_gdn_kn
+```
+
+同板8步对照的hidden/全32head state逐位一致、START相同、witness零失败，暖步DMA字节有下降；16真实token单层、grouped/serial/reset和强制拒绝回退exact。长生成与c-full-stage的31个token ID/EOS完全一致，decode0.596vs0.592TPS；部分witness读回使DMA调用数略增，暂不宣称整体提速。CPU严格精度门槛仍FAIL。部署需带`generated_gdn_kn/`及新runtime源。`KN_REPORT.json`把GDN控制DMA、resident权重和专家读写分开记账；详细架构、验证命令、失败保留和未完成项见 **GDN_KN_ALIGNMENT.md**。
 
 ## MTP预测与开关（新增未提交）
 

@@ -30,6 +30,7 @@ extern "C" int q36_gf_recurrent(HANDLE h,void* opaque,int layer,int bank,
         const uint64_t control=0x0e800000,decay=0x0e600000,outer=0x0e620000;
         const uint64_t prediction=0x0e640000,delta=0x0e641000,y=0x0e642000;
         const size_t bytes=0x44000;io.reserve(bytes);
+        io.kn_padding_ready=false;io.kn_phase=0; // Stage layout overwrites the shared control region.
         if(!io.gdn_stage_padding_ready) {
             memset(io.buffer+(control&4095),0,bytes);
             for(int port=8;port<32;++port)io.transfer(true,uint64_t(port)*(1ull<<28)+control,bytes);

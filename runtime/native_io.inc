@@ -12,6 +12,10 @@ struct Q36NativeIO {
     size_t capacity=0;
     uint64_t calls=0, bytes=0;
     bool gdn_stage_padding_ready=false;
+    bool kn_padding_ready=false;
+    int kn_phase=0; // 0 cold, 1 warm
+    uint64_t kn_generation=0;
+    uint64_t kn_cold_calls=0,kn_warm_calls=0,kn_k_bytes=0,kn_k_beats=0,kn_witness_failures=0;
     double dma_seconds=0, exec_seconds=0;
     ~Q36NativeIO() { if(h2c>=0)close(h2c); if(c2h>=0)close(c2h); free(buffer); }
     void reserve(size_t n) {
@@ -26,6 +30,14 @@ struct Q36NativeIO {
         ssize_t count=write?pwrite(h2c,p,n,address):pread(c2h,p,n,address);
         dma_seconds+=std::chrono::duration<double>(std::chrono::steady_clock::now()-started).count();
         if(count!=ssize_t(n))throw std::runtime_error("native DMA short transfer");
+        ++calls;bytes+=n;
+    }
+    void transfer_at(bool write,uint64_t address,size_t n,size_t buffer_offset) {
+        reserve(buffer_offset+n+4096);auto started=std::chrono::steady_clock::now();
+        void* p=buffer+buffer_offset;
+        ssize_t count=write?pwrite(h2c,p,n,address):pread(c2h,p,n,address);
+        dma_seconds+=std::chrono::duration<double>(std::chrono::steady_clock::now()-started).count();
+        if(count!=ssize_t(n))throw std::runtime_error("native DMA short transfer_at");
         ++calls;bytes+=n;
     }
 };
@@ -97,6 +109,11 @@ extern "C" void q36_io_close(void* p) { delete static_cast<Q36NativeIO*>(p); }
 extern "C" void q36_io_stats(void* p,uint64_t* counts,double* seconds) {
     auto& io=*static_cast<Q36NativeIO*>(p);counts[0]=io.calls;counts[1]=io.bytes;
     seconds[0]=io.dma_seconds;seconds[1]=io.exec_seconds;
+}
+extern "C" void q36_kn_stats(void* p,uint64_t* counts) {
+    auto& io=*static_cast<Q36NativeIO*>(p);
+    counts[0]=io.kn_generation;counts[1]=io.kn_cold_calls;counts[2]=io.kn_warm_calls;
+    counts[3]=io.kn_k_bytes;counts[4]=io.kn_k_beats;counts[5]=io.kn_witness_failures;
 }
 extern "C" int q36_graph_io(HANDLE h,void* opaque,int graph,const uint64_t* parameters,
     const float* input,int chin,uint64_t input_address,const uint64_t* outputs,

@@ -31,6 +31,8 @@ class FPGA:
         self.lib.q36_io_open.restype=C.c_void_p
         self.lib.q36_io_close.argtypes=[C.c_void_p]
         self.lib.q36_io_stats.argtypes=[C.c_void_p,C.POINTER(C.c_uint64),C.POINTER(C.c_double)]
+        self.lib.q36_kn_stats.argtypes=[C.c_void_p,C.POINTER(C.c_uint64)]
+        self.lib.q36_kn_stats.restype=None
         self.lib.q36_graph_io.argtypes=[C.c_void_p,C.c_void_p,C.c_int,C.POINTER(C.c_uint64),
             C.POINTER(C.c_float),C.c_int,C.c_uint64,C.POINTER(C.c_uint64),C.POINTER(C.c_int),
             C.c_int,C.POINTER(C.c_float),C.c_int]
@@ -222,6 +224,13 @@ class FPGA:
         for k,v in [('dma_calls',counts[0]-before[0]),('dma_bytes',counts[1]-before[1]),
                     ('dma_s',times[0]-before[2]),('mvm_s',times[1]-before[3])]:self.stats[k]+=v
         if rc:self.poisoned=True;raise RuntimeError(self.lib.q36_error().decode())
+
+    def kn_stats(self):
+        if not self.io_handle:return {}
+        values=(C.c_uint64*6)()
+        self.lib.q36_kn_stats(self.io_handle,values)
+        keys=('cold_generation','cold_calls','warm_calls','k_bytes','k_beats','witness_failures')
+        return dict(zip(keys,map(int,values)))
 
     def lm_head(self,x,weight,bn,read_logits=False):
         x=np.ascontiguousarray(x,dtype=np.float32);token=C.c_int()

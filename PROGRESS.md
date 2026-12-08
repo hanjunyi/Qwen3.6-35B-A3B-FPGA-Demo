@@ -83,6 +83,14 @@ Updated: 2026-12-07
 - Intro27tokensEOSon/offIDsexact; MTP2serialdecode1.286TPS vsOff1.437TPS, acceptance12/28. Sky1/3step16tokenprefixIDsexact. FunctionimplementedbutNOTspeedupgrade. Cexistingaccuracyfailuresunchanged.
 - DetailsMTP_DEVELOPMENT_LOG.md; migrationrequiresassets/mtpandgenerated_mtp. Nocommit/push. HistoricalMoE/GDNbenchcommandsnowneed--no-mtp.
 
+## Engineering5 GDN alignment (2026-12-08, new uncommitted work)
+
+- User supplied engineering5 /home/metachip/junyi/vhk158_text24_release_20261208, produced on another VHK158 machine and copied here; plus local decode copy vhk158_decode_last_hot_zero_20261208. Read-only audits showed no portable C++/RTL in release; K-narrow is R139 32->1 patches on frozen 4-port AUX descriptors bound to fixed PDI/QDMA/valid18/T64/24layer/16head model. No remote writes, scripts or credentials stored.
+- User authorized read-only copy from the other machine. Copied 9 missing C++ headers, 28 K-narrow source/evidence files and selected small source directories into separate local directories under remote_readonly_20261208; no GB-scale runs copied, no remote code modified.
+- Implemented optional `--gdn-backend c-k-narrow`: six q36_kn_* real backend.build graphs, generated_gdn_kn export, native cold/warm control transport (8 active ports -> 1 K-carrying port), positive-zero padding witness, generation/reset/rollback state, CLI guards and KN_REPORT ledger. Default numpy/MTP/C-stage paths unchanged; 100us guard unchanged; no AUX/ELF/PDI import.
+- Host regression, clean Compiler relocation and independent Demo deployment PASS. Same-FPGA 8-step hidden/state exact, launch parity and zero witness failures PASS; 16-token teacher-forced layer and grouped/serial/reset exact PASS. Warm DMA bytes lower, but witness reads can increase DMA call count so no whole-model speedup claim. CPU strict accuracy remains expected FAIL with unchanged threshold; forced MTP rollback exposed and fixed a cold_required/warm phase lifecycle bug; final rerun PASS with exact emitted ID, state and next hidden (generation epoch excluded as session metadata). Long 31-token generation IDs/EOS match c-full-stage exactly, decode0.596vs0.592TPS, witness_failures=0, no speedup claim.
+- Details GDN_KN_ALIGNMENT.md; deployment requires generated_gdn_kn and new runtime sources. Research-only, not engineering5 13.733TPS or zero-model-DMA parity, no production promotion.
+
 ## Explicit limitations / next work
 
 - Scheme A execution works for tested short chat; broad quality, raw-token discrepancies and long-context accuracy unresolved.

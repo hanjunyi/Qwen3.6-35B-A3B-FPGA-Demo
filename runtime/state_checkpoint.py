@@ -7,15 +7,20 @@ from runtime.cpp_math import NativeGDN
 from runtime.c_state import DeviceGDN
 
 
+def device_snapshot(mixer):
+    mixer._check_session()
+    base=0x0f000000+mixer.layer*0x42000
+    data=mixer.board.read_ports(base,0x42000,np.uint8).copy()
+    return ('device',data,mixer.position,mixer.bank,mixer.ring)
+
+
 def snapshot_mixer(mixer):
+    if hasattr(mixer,'snapshot_extra'):
+        return ('device_with_extra',device_snapshot(mixer),mixer.snapshot_extra())
     if isinstance(mixer,FullAttention):return ('attention',mixer.position)
     if isinstance(mixer,GDN):return ('numpy',mixer.state.copy(),mixer.history.copy(),mixer.position)
     if isinstance(mixer,NativeGDN):return ('cpp',mixer.snapshot())
-    if isinstance(mixer,DeviceGDN):
-        mixer._check_session()
-        base=0x0f000000+mixer.layer*0x42000
-        data=mixer.board.read_ports(base,0x42000,np.uint8).copy()
-        return ('device',data,mixer.position,mixer.bank,mixer.ring)
+    if isinstance(mixer,DeviceGDN):return device_snapshot(mixer)
     # C1 owns an explicit nativeCPU recurrent core. No numeric reconstruction.
     if hasattr(mixer,'cpu') and isinstance(mixer.cpu,NativeGDN):
         return ('c1',mixer.cpu.snapshot())
@@ -24,7 +29,9 @@ def snapshot_mixer(mixer):
 
 def restore_mixer(mixer,state):
     kind=state[0]
-    if kind=='attention':mixer.position=state[1]
+    if kind=='device_with_extra':
+        restore_mixer(mixer,state[1]);mixer.restore_extra(state[2])
+    elif kind=='attention':mixer.position=state[1]
     elif kind=='numpy':
         mixer.state=state[1].copy();mixer.history=state[2].copy();mixer.position=state[3]
     elif kind=='cpp':mixer.restore(state[1])
