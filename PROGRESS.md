@@ -63,6 +63,16 @@ Updated: 2026-12-07
 - NewlocalCompileraddgraph/generated_moe exported, cleancompiler/DemorelocationPASS. Device steady micro slower thanexactbatch; finalintrodecode~1.390TPS, notclearlybetterthanbatchgroups. No claimsold3TPSparity.
 - Details MOE_REMAINING_ALIGNMENT.md, failed/successful evidence preserved; allnewchangesremainuncommitted. No FPGAsharingbypass.
 
+## GDN staged scheduling (2026-12-08, new uncommitted work)
+
+- SubmittedbaselineDemo78947336/Compiler2d3abbe. Addedoptionalc-full-stage/c-hybrid-stage; originalC/Aremain, noautomaticcommit/push.
+- ComparedNative16reference: valid16head64dim vs current32head128dim, simulator/ports/schedulingdifferent; >5TPS FPGAentrynotlocated. No modeldimtruncation orfakeportmapping.
+- Merge32headEWbyphase, retain safeperheadF2W/MVM. Fuseconv/SiLUconsumer, cachezero-paddingcontrolportsandtransferactive8ports. FullGDN339→215START; no100usguardreduction.
+- 32syntheticstepoutputs/stateexactoriginalC;16realteacherforcedlayerhidden/state/routesexact; fourlayergrouped/serial/resetPASS;host/standalonecompiler/DemorelocationPASS.
+- Matched31generatedEOS: originalCprefill0.413/decode0.422TPS, stageprefill0.575/decode0.592TPS (~40%decodegain), allIDsidentical. Still slowerthanA; notold5TPSparity.
+- CPUreferencegateFAILunchangedhiddenmax4.961%,statemax2.721%, threshold0.1%notrelaxed. Stageequivalencenotaccuracyacceptance.
+- DetailsGDN_SPEEDUP_LOG.md, deployrequiresgenerated_gdn_fastandlocalnewruntime.
+
 ## Explicit limitations / next work
 
 - Scheme A execution works for tested short chat; broad quality, raw-token discrepancies and long-context accuracy unresolved.

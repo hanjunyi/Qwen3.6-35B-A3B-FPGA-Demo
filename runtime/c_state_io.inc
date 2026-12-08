@@ -43,6 +43,7 @@ extern "C" int q36_c_recurrent(HANDLE h,void* opaque,int layer,int bank,
             throw std::runtime_error("Invalid C recurrent input");
         auto& io=*static_cast<Q36NativeIO*>(opaque);
         const size_t n=32*C_RECORD;io.reserve(n);
+        io.gdn_stage_padding_ready=false; // Original layout writes shared control region.
         constexpr float SCALE=1024.f,Q_SCALE=16.f;
         for(int port=0;port<32;++port){
             auto* p=io.buffer+(C_CONTROL&4095);memset(p,0,n);

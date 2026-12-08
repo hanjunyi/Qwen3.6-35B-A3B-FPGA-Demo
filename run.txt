@@ -7,7 +7,13 @@ Created by hanjunyi
 在本工程根目录构建：
 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/build.py
 
-本轮剩余MoE对齐（新增未提交；精确路径推荐）：
+本轮GDN阶段合批（新增未提交，完整C的NPU路径，不是A）：
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/generate.py --backend fpga --gdn-backend c-full-stage --moe-backend batch --moe-prefill-groups --expert-slots 86 --fpga-wait-seconds 120 --prompt '你好，请用一句话介绍自己。' --max-new-tokens 32 --output runs/my_gdn_stage
+同条件原C对照改--gdn-backend c-full；decode0.422→0.592TPS，31ID一致，仍慢于A。
+339→215START，32步synthetic及16真实token单层与原Cexact；CPU数值门槛仍失败，不称模型精度已通过。
+迁移必须包含generated_gdn_fast/及新runtime源；细节GDN_SPEEDUP_LOG.md。
+
+剩余MoE对齐（用户已提交；精确路径推荐）：
 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/generate.py --backend fpga --gdn-backend numpy --moe-backend batch --moe-prefill-groups --expert-slots 86 --fpga-wait-seconds 120 --prompt '你好，请用一句话介绍自己。' --max-new-tokens 64 --output runs/my_moe_groups
 跨专家合并prefill任务，prefill约1.341TPS，生成ID一致；decode链不变。详见MOE_REMAINING_ALIGNMENT.md。
 实验--moe-backend device实现FP16BN路由/设备Top8累加，有限误差通过但没有明确提速优势，不推荐默认；不能与--moe-prefill-groups合用。

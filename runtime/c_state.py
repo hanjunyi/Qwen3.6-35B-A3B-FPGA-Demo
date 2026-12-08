@@ -48,6 +48,7 @@ class DeviceGDN:
         b.q36_c_reset.argtypes=[C.c_void_p,C.c_void_p,C.c_int];b.q36_c_reset.restype=C.c_int
         b.q36_c_conv.argtypes=[C.c_void_p,C.c_void_p,C.c_int,C.c_int,PTR,C.POINTER(C.c_uint64),PTR];b.q36_c_conv.restype=C.c_int
         b.q36_c_recurrent.argtypes=[C.c_void_p,C.c_void_p,C.c_int,C.c_int,PTR,PTR,PTR,PTR,PTR,PTR];b.q36_c_recurrent.restype=C.c_int
+        self.recurrent=b.q36_c_recurrent
         b.q36_c_read_state.argtypes=[C.c_void_p,C.c_int,C.c_int,PTR];b.q36_c_read_state.restype=C.c_int
         self.taps=[0x0da00000+layer*4096+i*512 for i in range(4)]
         for i,address in enumerate(self.taps):self.board.upload(pack_feature(self.conv[:,i]),address)
@@ -94,7 +95,7 @@ class DeviceGDN:
         beta=fp32(sigmoid(b)).reshape(32);alpha=fp32(np.exp(-self.rate*np.logaddexp(0,fp32(a).reshape(32)+self.dt)))
         q,k,v,alpha,beta=recurrent_inputs(q,k,v,alpha,beta)
         out=np.empty((32,128),dtype=np.float32)
-        self.board._record_native(lambda:self.board.lib.q36_c_recurrent(self.board.handle,self.board.io_handle,self.layer,self.bank,
+        self.board._record_native(lambda:self.recurrent(self.board.handle,self.board.io_handle,self.layer,self.bank,
             q.ctypes.data_as(PTR),k.ctypes.data_as(PTR),v.ctypes.data_as(PTR),alpha.ctypes.data_as(PTR),
             beta.ctypes.data_as(PTR),out.ctypes.data_as(PTR)))
         self.bank=1-self.bank;self.ring=(self.ring+1)%3;self.position+=1

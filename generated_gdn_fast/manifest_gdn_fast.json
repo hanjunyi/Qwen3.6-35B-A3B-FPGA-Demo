@@ -1,0 +1,521 @@
+{
+  "created_by": "hanjunyi",
+  "schema": "q36-gdn-stage-batch-v1",
+  "graphs": [
+    {
+      "name": "q36_gf_decay",
+      "header": "q36_gf_decay.h",
+      "sha256": "3982094ae25dd9fa3e9237f8eaab54fc331871e2e11cfb2be22be3f9c8c5d9ce",
+      "inputs": [
+        {
+          "name": "state",
+          "symbol": "hbm0",
+          "offset": 0,
+          "shape": [
+            1,
+            4096,
+            128
+          ],
+          "address": 0,
+          "bytes_per_port": 131072
+        },
+        {
+          "name": "alpha",
+          "symbol": "hbm1",
+          "offset": 0,
+          "shape": [
+            1,
+            4096,
+            128
+          ],
+          "address": 131072,
+          "bytes_per_port": 131072
+        }
+      ],
+      "outputs": [
+        {
+          "name": "decayed",
+          "symbol": "runtime0",
+          "offset": 0,
+          "shape": [
+            1,
+            4096,
+            128
+          ],
+          "address": 234881024,
+          "bytes_per_port": 131072
+        }
+      ],
+      "parameters": [],
+      "storage": {
+        "hbm0": {
+          "address": 0,
+          "bytes_per_port": 131072
+        },
+        "hbm1": {
+          "address": 131072,
+          "bytes_per_port": 131072
+        },
+        "runtime0": {
+          "address": 234881024,
+          "bytes_per_port": 131072
+        }
+      }
+    },
+    {
+      "name": "q36_gf_read",
+      "header": "q36_gf_read.h",
+      "sha256": "f308f18e2b3b3094703572d6fa905599ef5679dec1e92b185e5ecaba1bb3e177",
+      "inputs": [
+        {
+          "name": "vector",
+          "symbol": "hbm0",
+          "offset": 0,
+          "shape": [
+            1,
+            1,
+            128
+          ],
+          "address": 0,
+          "bytes_per_port": 32
+        },
+        {
+          "name": "matrix",
+          "symbol": "hbm1",
+          "offset": 0,
+          "shape": [
+            1,
+            128,
+            128
+          ],
+          "address": 32,
+          "bytes_per_port": 4096
+        }
+      ],
+      "outputs": [
+        {
+          "name": "result",
+          "symbol": "runtime0",
+          "offset": 0,
+          "shape": [
+            1,
+            1,
+            128
+          ],
+          "address": 234881024,
+          "bytes_per_port": 32
+        }
+      ],
+      "parameters": [],
+      "storage": {
+        "hbm0": {
+          "address": 0,
+          "bytes_per_port": 32
+        },
+        "hbm1": {
+          "address": 32,
+          "bytes_per_port": 4096
+        },
+        "hbm_cache0": {
+          "address": 250609664,
+          "bytes_per_port": 1024
+        },
+        "runtime0": {
+          "address": 234881024,
+          "bytes_per_port": 32
+        }
+      }
+    },
+    {
+      "name": "q36_gf_delta",
+      "header": "q36_gf_delta.h",
+      "sha256": "d410c4c93e599652827b13648f9e31b5d88275f7ca54b36705569aa38c68398e",
+      "inputs": [
+        {
+          "name": "value",
+          "symbol": "hbm0",
+          "offset": 0,
+          "shape": [
+            1,
+            32,
+            128
+          ],
+          "address": 0,
+          "bytes_per_port": 1024
+        },
+        {
+          "name": "prediction",
+          "symbol": "hbm1",
+          "offset": 0,
+          "shape": [
+            1,
+            32,
+            128
+          ],
+          "address": 1024,
+          "bytes_per_port": 1024
+        },
+        {
+          "name": "beta",
+          "symbol": "hbm2",
+          "offset": 0,
+          "shape": [
+            1,
+            32,
+            128
+          ],
+          "address": 2048,
+          "bytes_per_port": 1024
+        }
+      ],
+      "outputs": [
+        {
+          "name": "delta",
+          "symbol": "runtime1",
+          "offset": 0,
+          "shape": [
+            1,
+            32,
+            128
+          ],
+          "address": 234882048,
+          "bytes_per_port": 1024
+        }
+      ],
+      "parameters": [],
+      "storage": {
+        "hbm0": {
+          "address": 0,
+          "bytes_per_port": 1024
+        },
+        "hbm1": {
+          "address": 1024,
+          "bytes_per_port": 1024
+        },
+        "hbm2": {
+          "address": 2048,
+          "bytes_per_port": 1024
+        },
+        "runtime0": {
+          "address": 234881024,
+          "bytes_per_port": 1024
+        },
+        "runtime1": {
+          "address": 234882048,
+          "bytes_per_port": 1024
+        }
+      }
+    },
+    {
+      "name": "q36_gf_outer",
+      "header": "q36_gf_outer.h",
+      "sha256": "21ff60ee928d9ee3cc61c7e021ec8fcd7da2bcb004966a84f9052a0d2add6f23",
+      "inputs": [
+        {
+          "name": "column",
+          "symbol": "hbm0",
+          "offset": 0,
+          "shape": [
+            1,
+            128,
+            1
+          ],
+          "address": 0,
+          "bytes_per_port": 4096
+        },
+        {
+          "name": "delta",
+          "symbol": "hbm1",
+          "offset": 0,
+          "shape": [
+            1,
+            1,
+            128
+          ],
+          "address": 4096,
+          "bytes_per_port": 32
+        }
+      ],
+      "outputs": [
+        {
+          "name": "outer",
+          "symbol": "runtime0",
+          "offset": 0,
+          "shape": [
+            1,
+            128,
+            128
+          ],
+          "address": 234881024,
+          "bytes_per_port": 4096
+        }
+      ],
+      "parameters": [],
+      "storage": {
+        "hbm0": {
+          "address": 0,
+          "bytes_per_port": 4096
+        },
+        "hbm1": {
+          "address": 4096,
+          "bytes_per_port": 32
+        },
+        "hbm_cache0": {
+          "address": 250609664,
+          "bytes_per_port": 256
+        },
+        "runtime0": {
+          "address": 234881024,
+          "bytes_per_port": 4096
+        }
+      }
+    },
+    {
+      "name": "q36_gf_update",
+      "header": "q36_gf_update.h",
+      "sha256": "baeb3d32990fb835b15922cb5e0ed2649fab2c570da3cc71970e568a8c8e7708",
+      "inputs": [
+        {
+          "name": "decayed",
+          "symbol": "hbm0",
+          "offset": 0,
+          "shape": [
+            1,
+            4096,
+            128
+          ],
+          "address": 0,
+          "bytes_per_port": 131072
+        },
+        {
+          "name": "outer",
+          "symbol": "hbm1",
+          "offset": 0,
+          "shape": [
+            1,
+            4096,
+            128
+          ],
+          "address": 131072,
+          "bytes_per_port": 131072
+        }
+      ],
+      "outputs": [
+        {
+          "name": "updated",
+          "symbol": "runtime0",
+          "offset": 0,
+          "shape": [
+            1,
+            4096,
+            128
+          ],
+          "address": 234881024,
+          "bytes_per_port": 131072
+        }
+      ],
+      "parameters": [],
+      "storage": {
+        "hbm0": {
+          "address": 0,
+          "bytes_per_port": 131072
+        },
+        "hbm1": {
+          "address": 131072,
+          "bytes_per_port": 131072
+        },
+        "runtime0": {
+          "address": 234881024,
+          "bytes_per_port": 131072
+        }
+      }
+    },
+    {
+      "name": "q36_gf_conv_silu",
+      "header": "q36_gf_conv_silu.h",
+      "sha256": "b9025cf86f78efcbb7391911a42f9dc2b7b771447eee963a0115bdd77e16a535",
+      "inputs": [
+        {
+          "name": "hist0",
+          "symbol": "hbm0",
+          "offset": 0,
+          "shape": [
+            1,
+            1,
+            8192
+          ],
+          "address": 0,
+          "bytes_per_port": 512
+        },
+        {
+          "name": "hist1",
+          "symbol": "hbm2",
+          "offset": 0,
+          "shape": [
+            1,
+            1,
+            8192
+          ],
+          "address": 1024,
+          "bytes_per_port": 512
+        },
+        {
+          "name": "hist2",
+          "symbol": "hbm4",
+          "offset": 0,
+          "shape": [
+            1,
+            1,
+            8192
+          ],
+          "address": 2048,
+          "bytes_per_port": 512
+        },
+        {
+          "name": "raw",
+          "symbol": "hbm6",
+          "offset": 0,
+          "shape": [
+            1,
+            1,
+            8192
+          ],
+          "address": 3072,
+          "bytes_per_port": 512
+        }
+      ],
+      "outputs": [
+        {
+          "name": "mixed",
+          "symbol": "runtime2",
+          "offset": 0,
+          "shape": [
+            1,
+            1,
+            8192
+          ],
+          "address": 234882048,
+          "bytes_per_port": 512
+        }
+      ],
+      "parameters": [
+        {
+          "name": "tap0",
+          "symbol": "hbm1",
+          "offset": 0,
+          "shape": [
+            1,
+            1,
+            8192
+          ],
+          "address": 512,
+          "bytes_per_port": 512
+        },
+        {
+          "name": "tap1",
+          "symbol": "hbm3",
+          "offset": 0,
+          "shape": [
+            1,
+            1,
+            8192
+          ],
+          "address": 1536,
+          "bytes_per_port": 512
+        },
+        {
+          "name": "tap2",
+          "symbol": "hbm5",
+          "offset": 0,
+          "shape": [
+            1,
+            1,
+            8192
+          ],
+          "address": 2560,
+          "bytes_per_port": 512
+        },
+        {
+          "name": "tap3",
+          "symbol": "hbm7",
+          "offset": 0,
+          "shape": [
+            1,
+            1,
+            8192
+          ],
+          "address": 3584,
+          "bytes_per_port": 512
+        },
+        {
+          "name": "sigmoid",
+          "symbol": "hbm8",
+          "offset": 0,
+          "shape": [
+            1536
+          ],
+          "address": 4096,
+          "bytes_per_port": 128
+        }
+      ],
+      "storage": {
+        "hbm0": {
+          "address": 0,
+          "bytes_per_port": 512
+        },
+        "hbm1": {
+          "address": 512,
+          "bytes_per_port": 512
+        },
+        "hbm2": {
+          "address": 1024,
+          "bytes_per_port": 512
+        },
+        "hbm3": {
+          "address": 1536,
+          "bytes_per_port": 512
+        },
+        "hbm4": {
+          "address": 2048,
+          "bytes_per_port": 512
+        },
+        "hbm5": {
+          "address": 2560,
+          "bytes_per_port": 512
+        },
+        "hbm6": {
+          "address": 3072,
+          "bytes_per_port": 512
+        },
+        "hbm7": {
+          "address": 3584,
+          "bytes_per_port": 512
+        },
+        "hbm8": {
+          "address": 4096,
+          "bytes_per_port": 128
+        },
+        "runtime0": {
+          "address": 234881024,
+          "bytes_per_port": 512
+        },
+        "runtime1": {
+          "address": 234881536,
+          "bytes_per_port": 512
+        },
+        "runtime2": {
+          "address": 234882048,
+          "bytes_per_port": 512
+        }
+      }
+    }
+  ],
+  "heads": 32,
+  "head_dim": 128,
+  "state_scale": 1024,
+  "query_scale": 16,
+  "host": "packing only; no recurrent arithmetic on CPU",
+  "dispatch": "decay32 -> read32 -> delta32 -> outer32 -> update32 -> read32",
+  "compatibility": "same per-head state layout as C; serial scratch lifetimes",
+  "recurrence_launches_expected": 196
+}

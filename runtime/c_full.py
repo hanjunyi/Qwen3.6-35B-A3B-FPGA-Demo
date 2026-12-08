@@ -38,14 +38,17 @@ class FullDeviceGDN(DeviceGDN):
         if not np.isfinite(output).all():self.board.poisoned=True;raise ValueError('Nonfinite full C numeric output')
         return output
 
+    def conv_silu(self,raw):
+        conv=np.empty(8192,dtype=np.float32)
+        self.board._record_native(lambda:self.board.lib.q36_c_conv(self.board.handle,self.board.io_handle,self.layer,self.ring,
+            raw.ctypes.data_as(PTR),(C.c_uint64*4)(*self.taps),conv.ctypes.data_as(PTR)))
+        return self.numeric(0,conv,None,[self.const['silu']],8192)
+
     def _step(self,raw,z,a,b):
         raw=require_fp16_range(raw,'C raw QKV').reshape(8192)
         z=require_fp16_range(z,'C output gate').reshape(4096)
         a=require_fp16_range(a,'C gate a').reshape(32);b=require_fp16_range(b,'C gate b').reshape(32)
-        conv=np.empty(8192,dtype=np.float32)
-        self.board._record_native(lambda:self.board.lib.q36_c_conv(self.board.handle,self.board.io_handle,self.layer,self.ring,
-            raw.ctypes.data_as(PTR),(C.c_uint64*4)(*self.taps),conv.ctypes.data_as(PTR)))
-        mixed=self.numeric(0,conv,None,[self.const['silu']],8192)
+        mixed=self.conv_silu(raw)
         qk_values=np.concatenate((mixed[:2048].reshape(16,128),mixed[2048:4096].reshape(16,128)))
         # Epsilon contribution and exact binary row-range adjustment are format
         # preparation. All sum/rsqrt/gain arithmetic executes on the NPU.
@@ -56,7 +59,7 @@ class FullDeviceGDN(DeviceGDN):
         gates=self.numeric(2,a,b,[self.const[n] for n in ['dt','softplus','rate','exp','sigmoid']],64)
         alpha=fp32(gates[:32]);beta=fp32(gates[32:]);y=np.empty((32,128),dtype=np.float32)
         query,key,value,alpha,beta=recurrent_inputs(query,key,value,alpha,beta)
-        self.board._record_native(lambda:self.board.lib.q36_c_recurrent(self.board.handle,self.board.io_handle,self.layer,self.bank,
+        self.board._record_native(lambda:self.recurrent(self.board.handle,self.board.io_handle,self.layer,self.bank,
             query.ctypes.data_as(PTR),key.ctypes.data_as(PTR),value.ctypes.data_as(PTR),alpha.ctypes.data_as(PTR),
             beta.ctypes.data_as(PTR),y.ctypes.data_as(PTR)))
         self.bank=1-self.bank;self.ring=(self.ring+1)%3;self.position+=1

@@ -11,6 +11,7 @@ struct Q36NativeIO {
     uint8_t* buffer=nullptr;
     size_t capacity=0;
     uint64_t calls=0, bytes=0;
+    bool gdn_stage_padding_ready=false;
     double dma_seconds=0, exec_seconds=0;
     ~Q36NativeIO() { if(h2c>=0)close(h2c); if(c2h>=0)close(c2h); free(buffer); }
     void reserve(size_t n) {

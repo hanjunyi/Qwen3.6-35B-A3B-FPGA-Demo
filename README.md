@@ -7,7 +7,7 @@
 
 已经包含：本地 backend.build 头文件、FPGA HAL、CPU GDN/attention、全部文本量化打包权重、norm、BF16 embedding、GDN参数和tokenizer。没有指向旧工程的运行期symlink。
 
-迁移需保留 `assets/`、`generated/`、`generated_opt/`、`generated_c/`、`generated_c1/`、`generated_moe/`、`runtime/`、`tools/`；可排除 `.git/`、`archive/`、`packed/`（旧原型缓存）、`build/`、`runs/`、`evidence/`。Git不包含assets，需单独复制部署数据。目标机器重新build。
+迁移需保留 `assets/`、`generated/`、`generated_opt/`、`generated_c/`、`generated_c1/`、`generated_moe/`、`generated_gdn_fast/`、`runtime/`、`tools/`；可排除 `.git/`、`archive/`、`packed/`（旧原型缓存）、`build/`、`runs/`、`evidence/`。Git不包含assets，需单独复制部署数据。目标机器重新build。
 
 `assets/weights`约16.9GiB（31,141矩阵）；embedding约970MiB；新增 `assets/experts_packed` 为按层索引的专家SSD存储，约15.9GiB。当前保留矩阵文件供CPU对拍，部署需包含两者，不是只复制源码。
 
@@ -156,6 +156,23 @@ OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/generate.py \
 C使用16段激活近似、epsilon常量通道、FP16状态和固定state倍率；输入越界明确报错，未实现自适应state rescale，内部MACoverflow/长上下文没有普遍保证。状态所有权、reset、headerfingerprint和同FPGAgrouped/serial回归已验证。
 
 迁移需保留Demo本地generated_c/generated_c1及新runtime源码，目标机器build，无Compiler/旧工程运行依赖。更完整的算子划分、失败证据、精度门槛和一次性验证见 **C_DEVELOPMENT_LOG.md**。用户验证前不commit/push。
+
+## GDN阶段合批提速（新增未提交）
+
+`--gdn-backend c-full-stage` 保留完整C的NPU算术，按阶段合并32head EW，conv→SiLU设备直连，并只传128维head有效8port控制数据。没有切回A、没有取消100us保护、没有裁剪state维度。原 `c-full`仍保留，默认仍numpy。
+
+32步synthetic输出/state与原C逐位一致，四层grouped/serial/reset通过。完整GDN核心339→215START，稳定56.4→33.0ms/层/token；整网同条件原Cdecode0.422→stage0.592TPS（约40%提升），prefill0.413→0.575TPS，31生成ID逐位一致。16真实token单层hidden/state/routes与原Cexact。CPU严格数值复测仍FAIL（原C误差不变），不替换更快的A。
+
+```bash
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/generate.py \
+ --backend fpga --gdn-backend c-full-stage --moe-backend batch --moe-prefill-groups \
+ --expert-slots 86 --fpga-wait-seconds 120 --prompt '你好，请用一句话介绍自己。' \
+ --max-new-tokens 32 --output runs/my_gdn_stage
+```
+
+同条件原C对照改 `--gdn-backend c-full`，A对照改numpy，勿混淆。另有c-hybrid-stage定位对照（NPUstate/CPU精确非线性）。迁移必须带generated_gdn_fast及新runtime文件，在本地build；不依赖Compiler/参考工程。
+
+参考Qwen3.5包是Native16模拟器、16head有效64维，与本模型32head128维/32port不同；本轮没有定位用户5TPS的实际FPGA执行证据，不声称直接移植那条性能链。详细逻辑、限制、证据见 **GDN_SPEEDUP_LOG.md**。
 
 ## 验证
 
