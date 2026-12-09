@@ -55,7 +55,7 @@ class ZeroPaddingContracts(unittest.TestCase):
         self.assertIn("'start_guard_mode':args.start_guard_mode", cli)
         self.assertIn("board.set_start_guard_mode(args.start_guard_mode)", cli)
         guard = (ROOT / 'tools/compare_start_guard.py').read_text()
-        self.assertIn("choices=['fixed','adaptive']", guard)
+        self.assertIn("choices=['fixed','adaptive','flush']", guard)
         self.assertIn("board.set_start_guard_mode('fixed')", guard)
 
     def test_ab_tools_use_same_board_and_finite_wait(self):
@@ -103,10 +103,18 @@ class ZeroPaddingContracts(unittest.TestCase):
                      'generated_ids', 'decode_ratio', 'hardware_unavailable',
                      'No further board jobs; no retries or kills',
                      '--guard-a', '--guard-b', '--same-backend', '--context-ids',
+                     '--mode-a', '--mode-b', "'mode_by_arm'",
+                     "or args.mode_a != 'fixed' or args.mode_b != 'fixed'",
                      "'diagnostic_only'", "'production_promoted': False"]:
             self.assertIn(text, dialogs)
         self.assertNotIn('kill(', dialogs)
         self.assertNotIn('LOCK_PATH', dialogs)
+        speed = (ROOT / 'tools/verify_generate_speed.py').read_text()
+        self.assertIn('Created by hanjunyi', speed[:120])
+        for text in ["choices=MODES", "'--start-guard-mode', mode", 'decode_ratio',
+                     'diagnostic_only', 'hardware_unavailable']:
+            self.assertIn(text, speed)
+        self.assertNotIn('kill(', speed)
 
 
     def test_engineering5_ab_n32_channel_width_is_native(self):

@@ -90,6 +90,10 @@ OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/compare_gdn_dialogs.py
 
 `tools/compare_gdn_dialogs.py` 新增 `--same-backend`/`--guard-a`/`--guard-b`/`--context-ids`，可做纯guard对话级配对与长上下文；`verify_gdn_kn.py` 加可选 `--include-guard-diagnostics`。guard 100→50 的独立验收：c-k-narrow 2prompt×ABBA、64-token长上下文、c-full-stage ABBA 全部 IDs/text/EOS 逐位一致，速度 +35~45% 且配对内波动极小（`gdn_guard50_dialogs_abba_v2`、`gdn_guard50_long_context_v1`、`gdn_guard50_stage_abba_v1`）。默认仍**fixed/100us 不推广**（历史 stale R1=1 事故、无VCS级握手证明），报告标 `diagnostic_only`。除AUX外可移植且不动硬件时序/地址空间的对齐项已闭环，详见 **GDN_REMAINING_ALIGNMENT_EVALUATION.md** 第七波；未commit/push。
 
+## GDN对齐第八波（新增未提交）
+
+新增 `--start-guard-mode flush`：写 start 后做一次 MMIO 读回作 posted-write 栅栏，替代固定100us空等，仍由生成图轮询完成；支持 `compare_start_guard.py --mode flush`、`compare_gdn_dialogs.py --mode-a/--mode-b`、`verify_gdn_kn.py --include-flush-diagnostics`。同板8步、2prompt×ABBA对话、128-token长上下文、c-full-stage 后端全部 IDs/text/EOS 逐位一致，decode 约0.64→1.33~1.38 TPS（+110%），128-token prefill 0.722→1.691。**默认仍 fixed/100us，flush 只是诊断候选不推广**（无VCS级握手证明、历史stale R1=1事故、单板≤128 token）。长上下文验收由64推到128。详见 **GDN_REMAINING_ALIGNMENT_EVALUATION.md** 第八波；未commit/push。
+
 ## MTP预测与开关（新增未提交）
 
 默认MTP开启，每轮最多2个草稿，`--mtp-steps 1..8`可配置；`--no-mtp`完全关闭，普通greedy不加载MTP资产。MTP是实际量化FC＋full-attention/MoE预测层，共享本地embedding/LMhead；草稿必须由主模型校验，不直接输出。

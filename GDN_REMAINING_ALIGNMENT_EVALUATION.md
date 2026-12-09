@@ -129,3 +129,26 @@ OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/verify_gdn_kn.py --out
 **结论**：guard 100→50 在两个设备GDN后端、多个prompt、ABBA配对顺序、64-token长上下文下，均保持生成 token 逐位一致，且 +35~45% 的速度收益可重复、远大于同轮配对波动。这是把"100us guard 差距"从单点诊断推进到**对话级配对验收**的材料；但**默认仍是 fixed/100us、不推广**：历史 `evidence/mvm_second.json` 的 stale R1=1 事故说明该保护有硬件时序原因，现有证据不包含 VCS/RTL 级完成握手证明、多板/极端条件或更长上下文（>64 token）的系统性验证。若要改默认应由用户独立验收决定。
 
 至此，除AUX外**可移植且不改硬件时序/地址空间**的对齐项已闭环；剩余真正未做仍为：常驻 Embedding + R40 行址控制 beat、完全无 host 重排的 GDN 常驻执行链（均受 8GiB 窗口 vs 16.89GiB 权重限制），以及 VCS 级位级/更长上下文质量验收。`production_promoted=false` 不变，本波未commit/push。
+
+## 第八波：flush 启动栅栏候选 + 128-token 长上下文验收（2026-12-09，未提交）
+
+### 新增 `start-guard-mode flush`（mode=2，非默认）
+
+`adaptive` done 位栅栏已证明不可行（该硬件 done 位不暴露 0 态）。本波换一个更保守的候选：`q36_posted_write_flush` 在写 start 寄存器后做一次 MMIO 读回，用 posted-write 栅栏替代固定100us host空等，随后仍由生成图轮询 done 位到1。`CSB_Write` 与 `CSB_Write_Burst_16` 两条启动路径都支持。CLI：`--start-guard-mode flush`；`compare_start_guard.py --mode flush`；`compare_gdn_dialogs.py --mode-a/--mode-b flush`；`verify_gdn_kn.py --include-flush-diagnostics`。报告记录 `mode_by_arm`/`applied_guard_mode`；**flush 模式下 `--start-guard-us` 的CLI默认值100不生效**，不要把它读成等待时间。
+
+| 证据 | 场景 | 结果 |
+|---|---|---|
+| `evidence/gdn_guard_flush_ab_v1.json` | 同板 100us fixed vs flush，8步 | PASS：hidden/state逐位、launches相同，`mvm_s` 0.0291→0.0045/步 |
+| `evidence/gdn_flush_dialogs_abba_v1/SUMMARY.json` | c-k-narrow，2 prompts × ABBA | 全PASS：IDs/text/EOS逐位一致；decode 0.650/0.640 → **1.375/1.332 TPS**（约+110%），prefill 0.633/0.621 → 1.267/1.223；配对内波动 <0.002 TPS |
+| `evidence/gdn_flush_long_context128_v1/SUMMARY.json` | 128-token 固定长上下文 × AB | PASS：IDs/text/EOS一致；prefill 0.722 → **1.691**（+134%），decode 0.698 → **1.606**（+130%） |
+| `evidence/gdn_flush_stage_ab_v1/SUMMARY.json` | c-full-stage × AB | PASS：IDs/text/EOS一致；decode 0.632 → **1.300**（+106%） |
+
+flush 的量级与 guard=0 诊断一致，但保留了显式 posted-write 读回栅栏；两个后端、多prompt、ABBA、128-token 长上下文下生成结果逐位相同，收益可重复且远大于配对波动。**默认仍 fixed/100us、flush 不推广**：没有 VCS/RTL 级完成握手证明，`evidence/mvm_second.json` 的 stale R1=1 事故说明固定等待有硬件时序原因，现有证据限单板且上下文 ≤128 token。若要把 flush 或 guard=50 变成默认，需用户独立验收。
+
+注：本波前几份 flush 证据生成时 `diagnostic_only` 只按 guard 数值判定，记为 False；已修正为同时按 `mode_a/mode_b` 判定，并用 `evidence/gdn_flush_dialogs_ab_v2/SUMMARY.json`（PASS、`diagnostic_only=True`）复核。上述全部 flush 运行本质都是诊断候选，未推广。
+
+### 长上下文验收推进
+
+长上下文从64 token 推到128 token（固定 `--context-ids`，AB 对照）；`compare_gdn_dialogs.py` 现支持不同 guard/不同 mode 的 A/B 臂，`verify_gdn_kn.py` 新增可选 `--include-flush-diagnostics`。契约测试覆盖 mode=2、CLI、工具报告字段。主机回归 `evidence/gdn_align_host_v12/SUMMARY.json` PASS。
+
+剩余真正未做的非 AUX 项不变：常驻 Embedding + R40 行址控制 beat、完全无 host 重排的 GDN 常驻执行链（8GiB 窗口/16.89GiB 权重限制），以及 VCS 级位级/更长上下文（>128 token）质量验收。`production_promoted=false` 不变，本波未commit/push。

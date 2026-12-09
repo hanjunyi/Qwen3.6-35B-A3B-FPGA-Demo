@@ -299,8 +299,9 @@ class FPGA:
 
     def set_start_guard_mode(self,mode):
         """Diagnostic: fixed100us (default) or adaptive done-bit completion fence."""
-        if mode not in ('fixed','adaptive'):raise ValueError('mode must be fixed/adaptive')
-        rc=self.lib.q36_set_start_guard_mode(int(mode=='adaptive'))
+        modes={'fixed':0,'adaptive':1,'flush':2}
+        if mode not in modes:raise ValueError('mode must be fixed/adaptive/flush')
+        rc=self.lib.q36_set_start_guard_mode(modes[mode])
         if rc:
             self.poisoned=True
             raise RuntimeError(self.lib.q36_error().decode())

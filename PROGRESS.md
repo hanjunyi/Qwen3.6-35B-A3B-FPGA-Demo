@@ -133,6 +133,12 @@ Updated: 2026-12-07
 - Dialog-level independent validation of guard 100 -> 50 us (default NEVER changed): `gdn_guard50_dialogs_abba_v2/SUMMARY.json` (c-k-narrow, 2 prompts x ABBA, IDs/text/EOS exact, decode ~0.64-0.65 -> ~0.89-0.90 TPS, +39%), `gdn_guard50_long_context_v1/SUMMARY.json` (64-token context, exact, prefill 0.698 -> 1.012, decode 0.683 -> 0.983), `gdn_guard50_stage_abba_v1/SUMMARY.json` (c-full-stage ABBA, exact, decode 0.632 -> 0.874). Paired within-arm variation is negligible vs the gain.
 - guard reduction remains diagnostic only: historical stale R1=1 failure, no VCS/RTL completion-handshake proof, no multi-board or >64-token systematic validation. Portable non-AUX alignment items are now closed; remaining hard-limited items are resident Embedding/R40, no-host-repack resident GDN chain, and VCS-grade long-context acceptance. No commit/push.
 
+## GDN alignment wave 8 (2026-12-09, new uncommitted work)
+
+- Added `--start-guard-mode flush` (mode2): posted-write MMIO readback fence instead of fixed 100us host wait, generated graphs still poll done to1. Wired through `q36_posted_write_flush` in both CSB start paths, `FPGA.set_start_guard_mode`, `generate.py`, `compare_start_guard.py --mode flush`, `compare_gdn_dialogs.py --mode-a/--mode-b`, `verify_gdn_kn.py --include-flush-diagnostics`, plus host contracts. Default fixed/100us unchanged.
+- Board evidence: `gdn_guard_flush_ab_v1.json` PASS (8-step exactness, mvm_s 0.0291->0.0045), `gdn_flush_dialogs_abba_v1/SUMMARY.json` PASS (c-k-narrow, 2 prompts x ABBA, exact IDs/text/EOS, decode ~0.64-0.65 -> ~1.33-1.38 TPS), `gdn_flush_long_context128_v1/SUMMARY.json` PASS (128-token context, exact, prefill 0.722->1.691, decode 0.698->1.606), `gdn_flush_stage_ab_v1/SUMMARY.json` PASS (c-full-stage, decode 0.632->1.300). flush matches guard=0 magnitude with an explicit readback fence; paired within-arm variation negligible.
+- Long-context acceptance extended from 64 to 128 tokens. flush/guard50 remain diagnostic_only, not production promoted: no VCS/RTL handshake proof, historical stale R1=1 failure, single board, <=128-token contexts. Remaining hard-limited items unchanged (resident Embedding/R40, no-host-repack resident GDN chain, VCS-grade long-context acceptance). No commit/push.
+
 ## Explicit limitations / next work
 
 - Scheme A execution works for tested short chat; broad quality, raw-token discrepancies and long-context accuracy unresolved.

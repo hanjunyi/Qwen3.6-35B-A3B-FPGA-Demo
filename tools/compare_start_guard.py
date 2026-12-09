@@ -50,7 +50,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', required=True)
     parser.add_argument('--guard', type=int, default=50)
-    parser.add_argument('--mode', choices=['fixed','adaptive'], default='fixed')
+    parser.add_argument('--mode', choices=['fixed','adaptive','flush'], default='fixed')
     parser.add_argument('--tokens', type=int, default=8)
     parser.add_argument('--backend', choices=['c-k-narrow', 'c-full-stage'], default='c-k-narrow')
     parser.add_argument('--wait-seconds', type=float, default=20)

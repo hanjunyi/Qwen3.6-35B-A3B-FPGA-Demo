@@ -49,7 +49,7 @@ def main():
                    help='Diagnostic: disable session zero padding and narrow feature port transfers')
     p.add_argument('--start-guard-us',type=int,default=100,
                    help='Diagnostic start handshake guard in us; default100 is the validated setting')
-    p.add_argument('--start-guard-mode',choices=['fixed','adaptive'],default='fixed',
+    p.add_argument('--start-guard-mode',choices=['fixed','adaptive','flush'],default='fixed',
                    help='Diagnostic: fixed100us guard (validated default) or adaptive done-bit fence')
     p.add_argument('--debug-clear',action='store_true',help='Clear all outputs before execution (diagnostic only)')
     p.add_argument('--output',required=True)

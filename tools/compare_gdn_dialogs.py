@@ -33,6 +33,8 @@ def main():
                         help='Optional diagnostic start guard in us for both arms; default keeps100us')
     parser.add_argument('--guard-a', type=int, default=None, help='Diagnostic guard for arm A only')
     parser.add_argument('--guard-b', type=int, default=None, help='Diagnostic guard for arm B only')
+    parser.add_argument('--mode-a', choices=['fixed', 'adaptive', 'flush'], default='fixed')
+    parser.add_argument('--mode-b', choices=['fixed', 'adaptive', 'flush'], default='fixed')
     parser.add_argument('--same-backend', choices=['c-full-stage', 'c-k-narrow', 'numpy'],
                         default=None, help='Use the same GDN backend for both arms (pure guard A/B)')
     parser.add_argument('--context-ids', default=None,
@@ -65,8 +67,10 @@ def main():
     report = {'created_by': 'hanjunyi',
               'scope': 'multi-prompt dialog ID/text/EOS exactness and prefill/decode speed',
               'order': args.order, 'arms': arms, 'guard_us': args.guard,
-              'guard_by_arm': guards, 'same_backend': args.same_backend,
-              'diagnostic_only': any(v not in (None, 100) for v in guards.values()),
+              'guard_by_arm': guards, 'mode_by_arm': {'A': args.mode_a, 'B': args.mode_b},
+              'same_backend': args.same_backend,
+              'diagnostic_only': (any(v not in (None, 100) for v in guards.values())
+                                  or args.mode_a != 'fixed' or args.mode_b != 'fixed'),
               'production_promoted': False,
               'status': 'RUNNING', 'prompts': []}
     try:
@@ -90,12 +94,16 @@ def main():
                     command += ['--prompt', prompt]
                 if guards[arm] is not None:
                     command += ['--start-guard-us', str(guards[arm])]
+                mode = args.mode_a if arm == 'A' else args.mode_b
+                if mode != 'fixed':
+                    command += ['--start-guard-mode', mode]
                 started = time.perf_counter()
                 with (output / f'p{index}_{arm}_{repetition}.log').open('w') as log:
                     proc = subprocess.run(command, cwd=str(ROOT), env=env,
                                           stdout=log, stderr=subprocess.STDOUT)
                 log_text = (output / f'p{index}_{arm}_{repetition}.log').read_text(errors='replace')
                 record = {'arm': arm, 'backend': arms[arm], 'guard_us': guards[arm],
+                          'guard_mode': args.mode_a if arm == 'A' else args.mode_b,
                           'exitcode': proc.returncode,
                           'seconds': time.perf_counter() - started}
                 if proc.returncode == 0:
@@ -108,7 +116,8 @@ def main():
                                   board_stats=data.get('board_stats'),
                                   zero_padding=data.get('zero_padding'),
                                   control_device=data.get('optimization', {}).get('control_device'),
-                                  applied_guard_us=data.get('optimization', {}).get('start_guard_us'))
+                                  applied_guard_us=data.get('optimization', {}).get('start_guard_us'),
+                                  applied_guard_mode=data.get('optimization', {}).get('start_guard_mode'))
                 entry['runs'].append(record)
                 print(json.dumps({k: record.get(k) for k in
                                   ('arm', 'exitcode', 'status', 'prefill_tps', 'decode_tps')},
