@@ -45,6 +45,65 @@ extern "C" int q36_kn_conv_silu_io(HANDLE h,void* opaque,int layer,int ring,
     }catch(const std::exception& e){error=e.what();return -1;}
 }
 
+// Host control image for one port. The alpha half-plane is a broadcast of 32
+// scalar FP16 gates; convert each gate once and fill its 2048 half slots instead
+// of calling q36_half 65536 times per port. The template is shared by all ports
+// in the same recurrent call. Only bytes that are actually transferred are
+// written: full control on cold / K-carrying port, nonK prefix on warm ports.
+// Layout matches the generated graphs exactly; no arithmetic or CSR change.
+extern "C" int q36_kn_pack_control(void* host_buffer,int port,int full,int k_port,
+    const float* query,const float* key,const float* value,
+    const float* alpha,const float* beta) {
+    if(!host_buffer||port<0||port>=8||full<0||full>1||k_port<0||k_port>1||
+       !query||!key||!value||!alpha||!beta)return -1;
+    uint8_t* base=static_cast<uint8_t*>(host_buffer);
+    uint16_t* alpha16=reinterpret_cast<uint16_t*>(base+KN_CONTROL_BYTES);
+    for(int head=0;head<32;++head)
+        std::fill_n(alpha16+head*2048,2048,q36_half(alpha[head]));
+    uint16_t* halves=reinterpret_cast<uint16_t*>(base);
+    memcpy(halves,alpha16,KN_TAIL_OFFSET);
+    memset(base+KN_TAIL_OFFSET,0,KN_TAIL_BYTES);
+    if(full)memset(base+KN_K_OFFSET,0,KN_K_BYTES);
+    constexpr float SCALE=1024.f,Q_SCALE=16.f;
+    for(int head=0;head<32;++head) {
+        if(k_port)for(int row=0;row<128;++row)
+            halves[KN_K_OFFSET/2+head*2048+row*16]=q36_half(key[head*128+row]);
+        for(int lane=0;lane<16;++lane) {
+            int d=head*128+port*16+lane,offset=head*16+lane;
+            halves[KN_TAIL_OFFSET/2+offset]=q36_half(value[d]*SCALE);
+            halves[(KN_TAIL_OFFSET+0x1000)/2+offset]=q36_half(key[d]);
+            halves[(KN_TAIL_OFFSET+0x2000)/2+offset]=q36_half(beta[head]);
+            halves[(KN_TAIL_OFFSET+0x3000)/2+offset]=q36_half(query[d]*Q_SCALE);
+        }
+    }
+    return 0;
+}
+// Diagnostic byte-for-byte reference of the previous per-port loop. It is used
+// only by the host packing regression and never by inference.
+extern "C" int q36_kn_pack_control_reference(void* host_buffer,int port,
+    const float* query,const float* key,const float* value,
+    const float* alpha,const float* beta) {
+    if(!host_buffer||port<0||port>=8||!query||!key||!value||!alpha||!beta)return -1;
+    uint8_t* base=static_cast<uint8_t*>(host_buffer);
+    memset(base,0,KN_CONTROL_BYTES);
+    uint16_t* halves=reinterpret_cast<uint16_t*>(base);
+    constexpr float SCALE=1024.f,Q_SCALE=16.f;
+    for(int head=0;head<32;++head) {
+        for(int row=0;row<128;++row)for(int lane=0;lane<16;++lane)
+            halves[head*2048+row*16+lane]=q36_half(alpha[head]);
+        if(port==0)for(int row=0;row<128;++row)
+            halves[KN_K_OFFSET/2+head*2048+row*16]=q36_half(key[head*128+row]);
+        for(int lane=0;lane<16;++lane) {
+            int d=head*128+port*16+lane,offset=head*16+lane;
+            halves[KN_TAIL_OFFSET/2+offset]=q36_half(value[d]*SCALE);
+            halves[(KN_TAIL_OFFSET+0x1000)/2+offset]=q36_half(key[d]);
+            halves[(KN_TAIL_OFFSET+0x2000)/2+offset]=q36_half(beta[head]);
+            halves[(KN_TAIL_OFFSET+0x3000)/2+offset]=q36_half(query[d]*Q_SCALE);
+        }
+    }
+    return 0;
+}
+
 static bool kn_zero_witness(Q36NativeIO& io,int port,uint64_t local,bool allow_lane0) {
     const size_t n=4096;
     io.transfer(false,uint64_t(port)*(1ull<<28)+local,n);
@@ -66,10 +125,11 @@ extern "C" int q36_kn_recurrent(HANDLE h,void* opaque,int layer,int bank,
         if(!h||!opaque||layer<0||layer>=40||bank<0||bank>1||!query||!key||!value||!alpha||!beta||!output)
             throw std::runtime_error("Invalid K-narrow recurrent input");
         auto& io=*static_cast<Q36NativeIO*>(opaque);
+        Q36ActiveDevice active(h);
         const bool warm=io.kn_phase!=0;
         const uint64_t decay=0x0e600000,outer=0x0e620000;
         const uint64_t prediction=0x0e640000,delta=0x0e641000,y=0x0e642000;
-        io.reserve(KN_CONTROL_BYTES+4096);
+        io.reserve(KN_CONTROL_BYTES+KN_TAIL_OFFSET+4096);
         if(!warm||!io.kn_padding_ready) {
             auto* zeros=io.buffer+(KN_CONTROL&4095);
             memset(zeros,0,KN_CONTROL_BYTES);
@@ -81,27 +141,14 @@ extern "C" int q36_kn_recurrent(HANDLE h,void* opaque,int layer,int bank,
                 }
             io.kn_padding_ready=true;
         }
-        constexpr float SCALE=1024.f,Q_SCALE=16.f;
         for(int port=0;port<8;++port) {
-            auto* p=io.buffer+(KN_CONTROL&4095);memset(p,0,KN_CONTROL_BYTES);
-            auto* halves=reinterpret_cast<uint16_t*>(p);
-            for(int head=0;head<32;++head) {
-                for(int row=0;row<128;++row)for(int lane=0;lane<16;++lane)
-                    halves[head*2048+row*16+lane]=q36_half(alpha[head]);
-                if(port==0)for(int row=0;row<128;++row)
-                    halves[KN_K_OFFSET/2+head*2048+row*16]=q36_half(key[head*128+row]);
-                for(int lane=0;lane<16;++lane) {
-                    int d=head*128+port*16+lane,offset=head*16+lane;
-                    halves[KN_TAIL_OFFSET/2+offset]=q36_half(value[d]*SCALE);
-                    halves[(KN_TAIL_OFFSET+0x1000)/2+offset]=q36_half(key[d]);
-                    halves[(KN_TAIL_OFFSET+0x2000)/2+offset]=q36_half(beta[head]);
-                    halves[(KN_TAIL_OFFSET+0x3000)/2+offset]=q36_half(query[d]*Q_SCALE);
-                }
+            const bool full=!warm||port==0;
+            if(q36_kn_pack_control(io.buffer,port,int(full),int(port==0),
+                                   query,key,value,alpha,beta)){
+                error="K-narrow control packing failed";return -1;
             }
-            if(!warm){
+            if(full){
                 io.transfer(true,uint64_t(port)*(1ull<<28)+KN_CONTROL,KN_CONTROL_BYTES);
-            }else if(port==0){
-                io.transfer(true,(1ull<<28)*0+KN_CONTROL,KN_CONTROL_BYTES);
             }else{
                 // alpha + value/key/beta/query are contiguous before K-column.
                 io.transfer_at(true,uint64_t(port)*(1ull<<28)+KN_CONTROL,KN_NONK_BYTES,0);
@@ -139,6 +186,7 @@ extern "C" int q36_kn_recurrent(HANDLE h,void* opaque,int layer,int bank,
             q36_kn_read_bind(h,in,y+uint64_t(head)*32);
         }
         io.exec_seconds+=std::chrono::duration<double>(std::chrono::steady_clock::now()-started).count();
+        constexpr float SCALE=1024.f,Q_SCALE=16.f;
         for(int port=0;port<8;++port) {
             io.transfer(false,uint64_t(port)*(1ull<<28)+y,1024);
             const auto* src=reinterpret_cast<const uint16_t*>(io.buffer+(y&4095));

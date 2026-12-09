@@ -91,6 +91,21 @@ Updated: 2026-12-07
 - Host regression, clean Compiler relocation and independent Demo deployment PASS. Same-FPGA 8-step hidden/state exact, launch parity and zero witness failures PASS; 16-token teacher-forced layer and grouped/serial/reset exact PASS. Warm DMA bytes lower, but witness reads can increase DMA call count so no whole-model speedup claim. CPU strict accuracy remains expected FAIL with unchanged threshold; forced MTP rollback exposed and fixed a cold_required/warm phase lifecycle bug; final rerun PASS with exact emitted ID, state and next hidden (generation epoch excluded as session metadata). Final session-level cold padding + contiguous nonK control: one cold call per board session, warm witness optional, one H2C per active warm port; same-prompt long 31-token IDs/EOS match c-full-stage, decode0.611vs0.596TPS (+2.55%) and prefill0.590vs0.577TPS (+2.29%), witness_failures=0, single-prompt measurement not broad acceptance.
 - Details GDN_KN_ALIGNMENT.md; deployment requires generated_gdn_kn and new runtime sources. Research-only, not engineering5 13.733TPS or zero-model-DMA parity, no production promotion.
 
+## Multi-head GDN experiment (2026-12-08, failed, not promoted)
+
+- Tried one32-head F2W graph for prediction/query to reduce recurrent START. Compiler clean rebuild and host regression PASS; generated graph would use one F2W +32 MVM starts per read.
+- Same-FPGA 8-step test reduced full-layer launches268->206 and did not deadlock, but hidden/state were not exact: `evidence/gdn_km_board_witness_v1.json` FAIL.
+- F2W-only byte probe `evidence/gdn_km_f2w_v1.json` FAIL: unsplit32-head conversion differs from safe32x single-head conversion by1,010,500 bytes, first difference at offset1024(=WT_HEAD_STRIDE). Current hardware/dynamic-weight layout is incompatible with this one-shot F2W path.
+- `--gdn-backend c-k-multihead` remains an explicitly failed diagnostic entry, requires --no-mtp, never default, never acceptance path. Details GDN_KM_FAILURE_LOG.md. c-k-narrow remains the correct best experimental path; A remains default. No commit/push.
+
+## K-narrow CSR burst / control template (2026-12-09, new uncommitted work)
+
+- Compiler `csb_burst=True` on the two F2W graphs emits `CSB_Write_Burst_16(130,...)` for registers130..145; Demo HAL coalesces those 16 volatile MMIO stores into one native entry with the same launch accounting and 100us guard, avoiding the rejected 64-byte `pwrite` ("CSB burst short write" in earlier evidence). Start count, generated arithmetic and control layout unchanged.
+- Diagnostic A/B path: `q36_set_csb_burst`/`FPGA.set_csb_burst`, `--gdn-kn-expand-burst`, `tools/compare_gdn_kn_burst.py` and `verify_gdn_kn.py` `board_burst_ab` step. `q36_csr_stats`/`KN_REPORT.json` record coalesced vs expanded burst calls; both arms use identical headers and backend.
+- Host control repacking now builds one alpha broadcast template per recurrent call (32 `q36_half(alpha)` conversions instead of ~524k per port group) and writes only bytes that are transferred: full control on cold/K-carrying port, contiguous nonK prefix on warm ports. `q36_kn_pack_control_reference` preserves the old loop as a diagnostic only; `tests/test_gdn_kn_pack.py` checks all 8 ports cold/warm byte-for-byte, templates, burst bridge and ABI contracts. Host pack micro timing fluctuated ~1.07–2.16x on this machine; memory-bandwidth bound, NOT a model speed claim.
+- Host regression `evidence/gdn_align_host_v2/SUMMARY.json` and `evidence/gdn_align_kn_host_v2/SUMMARY.json` PASS; Compiler `test_gdn_kn_standalone.py`/`test_gdn_km_standalone.py` PASS; CLI rejects `--gdn-kn-expand-burst` outside K-narrow before device open.
+- On 2026-12-09 this host has no `/dev/xdma0_*` and no xdma module, so **no board A/B or performance result this round**. No driver/bitstream/system changes were attempted; shared lock rules, 100us guard, default numpy, MTP and C paths unchanged. Research-only, no commit/push.
+
 ## Explicit limitations / next work
 
 - Scheme A execution works for tested short chat; broad quality, raw-token discrepancies and long-context accuracy unresolved.

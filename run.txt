@@ -18,6 +18,13 @@ OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/generate.py --no-mtp -
 冷步全端口正零padding，暖步只让1/8有效端口承载K-column；recurrence START与c-full-stage相同，100us保护不变。
 会话级冷padding仅一次，非K control连续后暖步每有效端口一次H2C；witness默认关闭，诊断用--gdn-kn-witness。同期长生成31ID/EOS与c-full-stage一致，decode0.611vs0.596TPS（约+2.55%）、prefill0.590vs0.577TPS（约+2.29%）；单prompt不宣称广泛性能验收，CPU严格精度仍FAIL。
 必须带generated_gdn_kn部署，要求--no-mtp/FPGA native I/O；架构对齐而非工程5bit-exact移植，详情GDN_KN_ALIGNMENT.md。
+实验c-k-multihead一次32head F2W与单head F2W字节不等，hidden/state失败，不用于验收；证据/分析GDN_KM_FAILURE_LOG.md。
+
+c-k-narrow后续对齐 CSR burst/控制模板（新增未提交，仅主机侧验证）：
+Compiler csb_burst=True生成q36_kn_read/q36_kn_outer的CSB_Write_Burst_16(130,...)；HAL一次native入口写16个MMIO寄存器，100us保护不变，不用64B pwrite。
+诊断展开：--gdn-kn-expand-burst；同板A/B：OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/compare_gdn_kn_burst.py --tokens 8 --output evidence/my_kn_burst_ab.json
+控制重排：共享alpha广播模板，每次recurrent仅32次q36_half(alpha)，warm非K端口只写连续非K区；tests/test_gdn_kn_pack.py逐字节对照旧循环。
+主机回归evidence/gdn_align_host_v2/SUMMARY.json、evidence/gdn_align_kn_host_v2/SUMMARY.json及Compiler standalone PASS；本机当前无xdma设备，板级A/B与性能结论待设备恢复后运行，不宣称提速。
 
 GDN阶段合批（用户已提交，完整C的NPU路径，不是A）：
 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/generate.py --no-mtp --backend fpga --gdn-backend c-full-stage --moe-backend batch --moe-prefill-groups --expert-slots 86 --fpga-wait-seconds 120 --prompt '你好，请用一句话介绍自己。' --max-new-tokens 32 --output runs/my_gdn_stage

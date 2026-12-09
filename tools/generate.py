@@ -20,7 +20,7 @@ from runtime.performance import format_phase
 def main():
     p=argparse.ArgumentParser()
     p.add_argument('--backend',choices=['cpu','fpga'],default='fpga')
-    p.add_argument('--gdn-backend',choices=['numpy','cpp','c1','c1-fused','c-hybrid','c-full','c-hybrid-stage','c-full-stage','c-k-narrow'],default='numpy',help='GDN backend: default numpy(A), cpp CPU, C1/C-family experiments, staged C, or experimental K-narrow staged C')
+    p.add_argument('--gdn-backend',choices=['numpy','cpp','c1','c1-fused','c-hybrid','c-full','c-hybrid-stage','c-full-stage','c-k-narrow','c-k-multihead'],default='numpy',help='GDN backend: default numpy(A), cpp CPU, C1/C-family experiments, staged C, or experimental K-narrow staged C')
     p.add_argument('--prompt',default='你好，请简单介绍你自己。')
     p.add_argument('--ids');p.add_argument('--max-new-tokens',type=int,default=8)
     p.add_argument('--expert-slots',type=int,default=24,
@@ -43,17 +43,24 @@ def main():
     p.add_argument('--mtp-verify',choices=['serial','batch'],default='serial',
                    help='serial preserves main greedy decisions; batch multirow LMhead is experimental')
     p.add_argument('--gdn-kn-witness',action='store_true',help='Enable warm K-padding readback audit for c-k-narrow')
+    p.add_argument('--gdn-kn-expand-burst',action='store_true',
+                   help='Diagnostic: expand coalesced F2W CSR burst into 16x CSB_Write; K-narrow only')
     p.add_argument('--debug-clear',action='store_true',help='Clear all outputs before execution (diagnostic only)')
     p.add_argument('--output',required=True)
     args=p.parse_args()
     if not 1<=args.mtp_steps<=8:raise ValueError('--mtp-steps must be1..8')
-    if args.gdn_backend=='c-k-narrow':
-        if args.mtp:raise ValueError('c-k-narrow first integration requires --no-mtp')
-        if args.backend!='fpga' or args.python_io:raise ValueError('c-k-narrow requires FPGA native I/O')
+    if args.gdn_kn_expand_burst and args.gdn_backend not in ('c-k-narrow','c-k-multihead'):
+        raise ValueError('--gdn-kn-expand-burst requires a K-narrow GDN backend')
+    if args.gdn_backend in ('c-k-narrow','c-k-multihead'):
+        if args.mtp:raise ValueError(args.gdn_backend+' first integration requires --no-mtp')
+        if args.backend!='fpga' or args.python_io:raise ValueError(args.gdn_backend+' requires FPGA native I/O')
         if args.moe_backend=='device' or args.fused_experts:
-            raise ValueError('c-k-narrow with approximate fused/device MoE is not validated')
+            raise ValueError(args.gdn_backend+' with approximate fused/device MoE is not validated')
         from runtime.gdn_kn import verify_kn_manifest
         verify_kn_manifest()
+        if args.gdn_backend=='c-k-multihead':
+            from runtime.gdn_km import verify_km_manifest
+            verify_km_manifest()
     if args.mtp and (args.fused_experts or args.moe_backend=='device'):
         raise ValueError('MTP with approximate fused/device MoE is not validated; use serial/batch MoE or --no-mtp')
     if args.mtp and args.full_logits:
@@ -66,9 +73,9 @@ def main():
         raise ValueError('Batch MoE requires FPGA native I/O; cannot combine with fused experts')
     if args.moe_prefill_groups and (args.moe_backend!='batch' or args.serial_prefill):
         raise ValueError('Cross-expert prefill groups require batch grouped prefill')
-    if args.gdn_backend in ('c-hybrid','c-full','c-hybrid-stage','c-full-stage','c-k-narrow','c1-fused') and args.python_io:
+    if args.gdn_backend in ('c-hybrid','c-full','c-hybrid-stage','c-full-stage','c-k-narrow','c-k-multihead','c1-fused') and args.python_io:
         raise ValueError('Selected C device backend requires native I/O')
-    if args.gdn_backend in ('c1','c1-fused','c-hybrid','c-full','c-hybrid-stage','c-full-stage','c-k-narrow') and args.backend!='fpga':raise ValueError('Device GDN backend requires FPGA')
+    if args.gdn_backend in ('c1','c1-fused','c-hybrid','c-full','c-hybrid-stage','c-full-stage','c-k-narrow','c-k-multihead') and args.backend!='fpga':raise ValueError('Device GDN backend requires FPGA')
     if args.fused_experts and (args.backend!='fpga' or args.python_io):
         raise ValueError('--fused-experts requires FPGA native I/O')
     if not 1<=args.max_new_tokens<=256 or not 1<=args.prefill_chunk<=128:raise ValueError('Invalid token/chunk limit')
@@ -89,9 +96,12 @@ def main():
         print('EXPERIMENTAL C1: CPU FP32 recurrent state; NPU output gate only. '
               'Piecewise activation/epsilon correction may change routing; '
               'full scheme C and speed improvement are NOT validated.',flush=True)
-    if args.gdn_backend=='c-k-narrow':
+    if args.gdn_backend in ('c-k-narrow','c-k-multihead'):
         print('RESEARCH K-NARROW: architecture-aligned cold/warm GDN control transport; '
               'not a bit-exact engineering5 port, not production promoted.',flush=True)
+        if args.gdn_backend=='c-k-multihead':
+            print('EXPERIMENTAL MULTI-HEAD: one F2W graph for prediction/query; '
+                  'outer product remains per-head; no silent fallback.',flush=True)
     from transformers import AutoTokenizer
     assets=Assets()
     if args.mtp:
@@ -112,7 +122,8 @@ def main():
                              'c-full':'complete GDN arithmetic on NPU; host layout/scaling/dispatch with intermediate transfers',
                              'c-hybrid-stage':'stage-batched NPU recurrent state, exact CPU nonlinear/norm',
                              'c-full-stage':'stage-batched fullC; same approximate FP16 arithmetic, fewer starts',
-                             'c-k-narrow':'K-narrow staged fullC; cold zero padding and warm one-port K-column transport'}[args.gdn_backend],
+                             'c-k-narrow':'K-narrow staged fullC; cold zero padding and warm one-port K-column transport',
+                             'c-k-multihead':'experimental multi-head prediction/query with K-narrow control transport'}[args.gdn_backend],
             'gdn_experimental':args.gdn_backend.startswith('c') and args.gdn_backend!='cpp',
             'prompt_ids':ids,'generated_ids':[],
             'cpu_affinity':sorted(os.sched_getaffinity(0)),'status':'RUNNING','steps':[],
@@ -126,7 +137,11 @@ def main():
         setup=time.perf_counter()
         if args.backend=='fpga':
             board=FPGA(native_io=not args.python_io,debug_clear=args.debug_clear,wait_seconds=args.fpga_wait_seconds)
-            if args.gdn_backend=='c-k-narrow':board.set_kn_witness(args.gdn_kn_witness)
+            if args.gdn_backend in ('c-k-narrow','c-k-multihead'):
+                board.set_kn_witness(args.gdn_kn_witness)
+                board.set_csb_burst(not args.gdn_kn_expand_burst)
+                if args.gdn_kn_expand_burst:
+                    print('DIAGNOSTIC: F2W CSR burst expanded to per-register CSB_Write',flush=True)
             provider=FPGALinear(assets,board,args.expert_slots,args.cache_policy,args.cache_horizon,c1_fused=args.gdn_backend=='c1-fused',mtp_assets=mtp_assets)
             report['optimization']={'native_io':not args.python_io,'debug_clear':args.debug_clear,
                                     'hardware_argmax':not args.python_io and not args.full_logits,
@@ -135,17 +150,19 @@ def main():
             report['hbm_layout']=provider.layout
         else:provider=CPULinear(assets)
         model=Decoder(assets,provider,fused_experts=args.fused_experts,gdn_backend=args.gdn_backend,moe_backend=args.moe_backend,moe_prefill_groups=args.moe_prefill_groups)
-        if args.gdn_backend in ('c-full','c-hybrid','c-full-stage','c-hybrid-stage','c-k-narrow'):
+        if args.gdn_backend in ('c-full','c-hybrid','c-full-stage','c-hybrid-stage','c-k-narrow','c-k-multihead'):
             report['gdn_state_layout']={'base':0x0f000000,'layer_stride':0x42000,'layers':40,
                                         'heads':32,'banks':2,'dtype':'FP16','state_scale':1024.,
-                                        'query_scale':16.,'constant_epsilon_channel':args.gdn_backend in ('c-full','c-full-stage','c-k-narrow')}
-        if args.gdn_backend=='c-k-narrow':
+                                        'query_scale':16.,'constant_epsilon_channel':args.gdn_backend in ('c-full','c-full-stage','c-k-narrow','c-k-multihead')}
+        if args.gdn_backend in ('c-k-narrow','c-k-multihead'):
             manifest_path=Path(__file__).resolve().parents[1]/'generated_gdn_kn/manifest_gdn_kn.json'
             report['gdn_kn']={'manifest_sha256':hashlib.sha256(manifest_path.read_bytes()).hexdigest(),
                 'architecture_alignment':True,'bit_exact_engineering5_port':False,
                 'zero_model_dma_claim':False,'production_promoted':False,
                 'warm_from':1,'active_ports':8,'k_carrying_ports':1,
-                'warm_witness_enabled':args.gdn_kn_witness}
+                'warm_witness_enabled':args.gdn_kn_witness,
+                'csr_burst_expanded':args.gdn_kn_expand_burst,
+                'multihead_prediction_query':args.gdn_backend=='c-k-multihead'}
         if args.mtp:
             from runtime.mtp_assets import MTPFPGALinear
             from runtime.mtp import MTPPredictor
@@ -240,9 +257,10 @@ def main():
         if board:
             report['board_stats']=board.stats;report['expert_cache_stats']=provider.cache.stats;report['expert_store_stats']=provider.cache.store.stats
             (output/'expert_cache.json').write_text(json.dumps({'created_by':'hanjunyi','events':provider.cache.events},indent=2)+'\n')
-        if args.gdn_backend=='c-k-narrow' and board:
+        if args.gdn_backend in ('c-k-narrow','c-k-multihead') and board:
             report['gdn_kn'].update(board.kn_stats())
             report['gdn_kn']['launches']=int(board.lib.q36_launches(board.handle))
+            report['gdn_kn']['csr_burst']=board.csr_stats()
             report['gdn_kn']['model_weight_dma']={'resident_bytes':provider.stats.get('resident_bytes',0),
                 'expert_upload_bytes':provider.cache.stats.get('upload_bytes',0),
                 'expert_read_bytes':provider.cache.store.stats.get('read_bytes',0)}

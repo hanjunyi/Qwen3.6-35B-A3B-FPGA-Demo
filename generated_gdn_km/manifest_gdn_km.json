@@ -1,0 +1,171 @@
+{
+  "created_by": "hanjunyi",
+  "schema": "q36-gdn-km-v2",
+  "pipeline": "adr -> infer_type -> backend.build -> get_source",
+  "graphs": [
+    {
+      "name": "q36_km_read",
+      "header": "q36_km_read.h",
+      "sha256": "92bd4c36e6471b891ae031287f8e504a41a3f6bd4285d0fda2820be22dec0ec4",
+      "inputs": [
+        {
+          "name": "vector",
+          "symbol": "hbm0",
+          "offset": 0,
+          "shape": [
+            32,
+            1,
+            128
+          ],
+          "address": 0,
+          "bytes_per_port": 256
+        },
+        {
+          "name": "state",
+          "symbol": "hbm1",
+          "offset": 0,
+          "shape": [
+            32,
+            128,
+            128
+          ],
+          "address": 256,
+          "bytes_per_port": 32768
+        }
+      ],
+      "outputs": [
+        {
+          "name": "result",
+          "symbol": "runtime0",
+          "offset": 0,
+          "shape": [
+            32,
+            1,
+            128
+          ],
+          "address": 234881024,
+          "bytes_per_port": 256
+        }
+      ],
+      "parameters": [],
+      "storage": {
+        "hbm0": {
+          "address": 0,
+          "bytes_per_port": 256
+        },
+        "hbm1": {
+          "address": 256,
+          "bytes_per_port": 32768
+        },
+        "hbm_cache0": {
+          "address": 250609664,
+          "bytes_per_port": 32768
+        },
+        "runtime0": {
+          "address": 234881024,
+          "bytes_per_port": 256
+        }
+      }
+    },
+    {
+      "name": "q36_kmf_unsplit",
+      "header": "q36_kmf_unsplit.h",
+      "sha256": "a4ed9c703ad028a9df2ddb04a0f42abb6f54e61775fc0680a3c998f2869e71f8",
+      "inputs": [
+        {
+          "name": "state",
+          "symbol": "hbm0",
+          "offset": 0,
+          "shape": [
+            32,
+            128,
+            128
+          ],
+          "address": 0,
+          "bytes_per_port": 32768
+        }
+      ],
+      "outputs": [
+        {
+          "name": "weight",
+          "symbol": "hbm_cache0",
+          "offset": 0,
+          "shape": [
+            32,
+            128,
+            128
+          ],
+          "address": 250609664,
+          "bytes_per_port": 32768
+        }
+      ],
+      "parameters": [],
+      "storage": {
+        "hbm0": {
+          "address": 0,
+          "bytes_per_port": 32768
+        },
+        "hbm_cache0": {
+          "address": 250609664,
+          "bytes_per_port": 32768
+        }
+      }
+    },
+    {
+      "name": "q36_kmf_split",
+      "header": "q36_kmf_split.h",
+      "sha256": "5f03a5af3fba86f5eed28f7d2655b65e3862f5cac9b15f50abb0107e37ebc030",
+      "inputs": [
+        {
+          "name": "state",
+          "symbol": "hbm0",
+          "offset": 0,
+          "shape": [
+            32,
+            128,
+            128
+          ],
+          "address": 0,
+          "bytes_per_port": 32768
+        }
+      ],
+      "outputs": [
+        {
+          "name": "weight",
+          "symbol": "hbm_cache0",
+          "offset": 0,
+          "shape": [
+            32,
+            128,
+            128
+          ],
+          "address": 250609664,
+          "bytes_per_port": 32768
+        }
+      ],
+      "parameters": [],
+      "storage": {
+        "hbm0": {
+          "address": 0,
+          "bytes_per_port": 32768
+        },
+        "hbm_cache0": {
+          "address": 250609664,
+          "bytes_per_port": 32768
+        }
+      }
+    }
+  ],
+  "heads": 32,
+  "head_dim": 128,
+  "dispatch": "one F2W start for32 heads plus32 MVM starts per read graph",
+  "expected_read_starts": 33,
+  "f2w_probes": {
+    "unsplit": "q36_kmf_unsplit",
+    "split": "q36_kmf_split"
+  },
+  "outer": "kept per-head; multi-head outer would emit128 MVM starts",
+  "compatibility": "K-narrow control/state layout; experimental, no silent fallback",
+  "production_promoted": false,
+  "status": "RESEARCH_ONLY"
+}

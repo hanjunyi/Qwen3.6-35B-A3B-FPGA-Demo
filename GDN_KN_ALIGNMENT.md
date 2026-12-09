@@ -89,8 +89,31 @@ OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/compare_c1_layer.py --
 - 验证：`evidence/gdn_kn_contiguous_host_v1/SUMMARY.json`主机回归PASS；`gdn_kn_contiguous_witness_v1.json`与`gdn_kn_contiguous_fast_v1.json`同板8步hidden/stateexact、START相同、witness零失败、cold_calls=1。带witness 7964 DMA calls/147,479,040 B，不带witness7908 calls/147,249,664 B；相较上一版分离布局不带witness的7957 calls进一步减少49次。连续布局16token单层、grouped/serial/reset、强制拒绝回退均PASS。
 - 最终长生成`runs/gdn_kn_contiguous_long_v1`：31token后EOS，prefill0.590TPS、decode0.611TPS，cold_calls=1、warm_calls=1469、witness_failures=0；`KN_REPORT.json`分账GDN控制/模型权重/专家读写。CPU严格精度仍FAIL，证据`evidence/gdn_kn_contiguous_cpu_accuracy_v1.json`。
 
+## 后续对齐：CSR burst 与共享控制模板（2026-12-09，未提交）
+
+工程5的K-narrow本质是缩窄搬运跨度、减少AXI/CSR开销；在保持已验证`8→1`控制布局、196 recurrent START和100us guard不变的前提下，本轮做两项host侧对齐：
+
+1. **F2W CSR合并**：Compiler `qwen36_gdn_kn_stage.py` 给 `q36_kn_read`/`q36_kn_outer` 的 `vcache2hbm` 加 `csb_burst=True`，仍走 `adr → infer_type → backend.build → get_source`，生成 `CSB_Write_Burst_16(130, ...)`（130..145共16字）。`runtime/fpga_hal.cpp` 用一次native入口做16个volatile MMIO寄存器写，启动计数、100us guard与 `CSB_Write(reg145)` 相同；早期尝试64字节 `pwrite` 被XDMA user设备拒绝（"CSB burst short write"，`evidence/gdn_burst_exact_*`），故明确不用pwrite。`Q36ActiveDevice` 在 `q36_kn_recurrent`/实验`q36_km_recurrent`/F2W probe 内设置活动设备，burst函数校验`base==130`且设备存在，否则立即失败。
+2. **共享alpha广播模板**：`q36_kn_pack_control` 每次recurrent把32个alpha各转一次FP16，再`fill_n`填充每head的2048个half槽，8个端口复用同一模板；cold/K端口写完整控制，warm其它端口只写实际传输的连续非K `0x24000`。旧循环保留为 `q36_kn_pack_control_reference`，仅供主机诊断，推理路径不调用。
+
+诊断与记账：
+- `q36_set_csb_burst`/`FPGA.set_csb_burst` + `--gdn-kn-expand-burst` 把burst展开成精确的16次`CSB_Write`（原生成形式），`tools/compare_gdn_kn_burst.py` 在同一块板、同一份头、同后端做展开/合并两臂hidden/state/START逐位对拍并分别记录DMA/CSR时间；`verify_gdn_kn.py` 增加 `board_burst_ab` 步骤。
+- `q36_csr_stats`/`FPGA.csr_stats()` 记录coalesced/expanded burst次数，写入`KN_REPORT.json`的`csr_burst`字段，与GDN控制DMA、resident权重、专家读写分账并列。
+- `tests/test_gdn_kn_pack.py` 逐字节验证8端口×冷/暖的控制图像与旧循环一致、warm非K端口的host K区不被重写、alpha广播/K列布局，以及burst桥/ABI/CLI契约；`verify_full_c.py`与`verify_gdn_kn.py`已纳入该单测。
+
+本轮结果（仅主机侧）：`evidence/gdn_align_host_v2/SUMMARY.json`、`evidence/gdn_align_kn_host_v2/SUMMARY.json` 全PASS，Compiler `test_gdn_kn_standalone.py`/`test_gdn_km_standalone.py` PASS；`--gdn-kn-expand-burst` 在非K-narrow后端开板前被拒绝。host pack微测重复运行约1.07–2.16x波动，主要受内存带宽与CPU状态影响，**不是整网或decode提速结论**。2026-12-09本机无`/dev/xdma0_*`、未加载xdma模块，因此**没有板级A/B或性能数据**；早期`evidence/gdn_burst_exact_*`的ERROR属于修复前版本，不能用其结果替代本轮验收。未加载驱动、未重烧bitstream、未改系统配置或锁规则。
+
+板级复验命令（设备恢复后）：
+```bash
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/compare_gdn_kn_burst.py --tokens 8 --output evidence/my_kn_burst_ab.json
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/compare_gdn_kn.py --tokens 8 --output evidence/my_kn_exact.json
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/verify_gdn_kn.py --output evidence/gdn_align_kn_board_v1
+```
+
 ## 部署与限制
 
-部署需保留`generated_gdn_kn/`、`runtime/gdn_kn.py`、`runtime/gdn_kn_io.inc`和新工具/测试；`tools/build.py`本地重建HAL，无Compiler、工程5、远端服务器或旧工程依赖。新增文件头均注明Created by hanjunyi；本轮不commit/push、不重烧bitstream、不修改系统配置或远端任何代码。
+部署需保留`generated_gdn_kn/`、`runtime/gdn_kn.py`、`runtime/gdn_kn_io.inc`、`tests/test_gdn_kn_pack.py`、`tools/compare_gdn_kn_burst.py`和新工具/测试；`tools/build.py`本地重建HAL，无Compiler、工程5、远端服务器或旧工程依赖。新增文件头均注明Created by hanjunyi；本轮不commit/push、不重烧bitstream、不修改系统配置或远端任何代码。
 
-剩余未完成：工程5的整网联合零模型DMA、固定T64 chunk-prefill Neumann、完全无host重排的GDN常驻执行链、多head F2W转换的无bug并行化，以及基于更大prompt集合的性能/质量验收。当前`c-k-narrow`仅是可验证的首个架构对齐步骤。
+剩余未完成：本轮CSR burst/控制模板的板级A/B与长生成复验（当前无xdma设备）、工程5的整网联合零模型DMA、固定T64 chunk-prefill Neumann、完全无host重排的GDN常驻执行链、以及基于更大prompt集合的性能/质量验收。当前`c-k-narrow`仅是可验证的架构对齐步骤。
+
+多head prediction/query的一次32head F2W试验已做同板隔离：START确实从268降到206，但hidden/state不等；纯F2W字节对拍显示一次32head F2W与32次单head F2W有1,010,500字节差异，第一处差异在offset1024（等于WT_HEAD_STRIDE）。该硬件路径未通过，不作为可用后端；详见 **GDN_KM_FAILURE_LOG.md**。`--gdn-backend c-k-multihead`仅为失败实验入口，不能用于验收。

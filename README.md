@@ -7,7 +7,7 @@
 
 已经包含：本地 backend.build 头文件、FPGA HAL、CPU GDN/attention、全部文本量化打包权重、norm、BF16 embedding、GDN参数和tokenizer。没有指向旧工程的运行期symlink。
 
-迁移需保留 `assets/`、`generated/`、`generated_opt/`、`generated_c/`、`generated_c1/`、`generated_moe/`、`generated_gdn_fast/`、`generated_gdn_kn/`、`generated_mtp/`、`runtime/`、`tools/`；可排除 `.git/`、`archive/`、`packed/`（旧原型缓存）、`build/`、`runs/`、`evidence/`。Git不包含assets，需单独复制部署数据。目标机器重新build。
+迁移需保留 `assets/`、`generated/`、`generated_opt/`、`generated_c/`、`generated_c1/`、`generated_moe/`、`generated_gdn_fast/`、`generated_gdn_kn/`、`generated_gdn_km/`、`generated_mtp/`、`runtime/`、`tools/`；可排除 `.git/`、`archive/`、`packed/`（旧原型缓存）、`build/`、`runs/`、`evidence/`。Git不包含assets，需单独复制部署数据。目标机器重新build。
 
 `assets/weights`约16.9GiB（31,141矩阵）；embedding约970MiB；新增 `assets/experts_packed` 为按层索引的专家SSD存储，约15.9GiB。当前保留矩阵文件供CPU对拍，部署需包含两者，不是只复制源码。
 
@@ -41,7 +41,20 @@ OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/generate.py \
   --max-new-tokens 64 --output runs/my_gdn_kn
 ```
 
-同板8步对照的hidden/全32head state逐位一致、START相同、witness零失败，暖步DMA字节有下降；16真实token单层、grouped/serial/reset和强制拒绝回退exact。最终会话级冷padding＋连续非K control布局后，同期长生成31个token ID/EOS与c-full-stage完全一致，decode0.611vs0.596TPS（约+2.55%）、prefill0.590vs0.577TPS（约+2.29%）；单prompt结果不宣称广泛性能验收，CPU严格精度门槛仍FAIL。冷padding改为会话级一次初始化；暖步witness默认关闭，诊断可用`--gdn-kn-witness`。部署需带`generated_gdn_kn/`及新runtime源。`KN_REPORT.json`把GDN控制DMA、resident权重和专家读写分开记账；详细架构、验证命令、失败保留和未完成项见 **GDN_KN_ALIGNMENT.md**。
+同板8步对照的hidden/全32head state逐位一致、START相同、witness零失败，暖步DMA字节有下降；16真实token单层、grouped/serial/reset和强制拒绝回退exact。最终会话级冷padding＋连续非K control布局后，同期长生成31个token ID/EOS与c-full-stage完全一致，decode0.611vs0.596TPS（约+2.55%）、prefill0.590vs0.577TPS（约+2.29%）；单prompt结果不宣称广泛性能验收，CPU严格精度门槛仍FAIL。冷padding改为会话级一次初始化；暖步witness默认关闭，诊断可用`--gdn-kn-witness`。多head prediction/query一次F2W试验未通过同板字节/state对拍，`c-k-multihead`仅为失败实验入口，不可用于验收，详见 **GDN_KM_FAILURE_LOG.md**。部署需带`generated_gdn_kn/`及新runtime源。`KN_REPORT.json`把GDN控制DMA、resident权重和专家读写分开记账；详细架构、验证命令、失败保留和未完成项见 **GDN_KN_ALIGNMENT.md**。
+
+## c-k-narrow 后续对齐：CSR burst 与控制模板（新增未提交）
+
+`q36_kn_read`/`q36_kn_outer` 的 F2W 已由 Compiler `csb_burst=True` 生成 `CSB_Write_Burst_16(130,...)`，HAL 用一次 native 入口完成130..145共16个MMIO寄存器写，启动计数与100us保护不变；不用会被XDMA user设备拒绝的64字节`pwrite`。诊断开关 `--gdn-kn-expand-burst` 把它展开成原来16次`CSB_Write`，`tools/compare_gdn_kn_burst.py` 做同一块板、同一份生成的头、同后端的展开/合并两臂逐位对拍；`KN_REPORT.json` 增加`csr_burst`计数。
+
+暖步host控制重排改为共享alpha广播模板：每个`q36_kn_recurrent`每次只做32次`q36_half(alpha)`（原为约52万次），warm非K端口只写实际传输的连续非K区，不再清整块K区。`tests/test_gdn_kn_pack.py`用native旧循环诊断参考逐字节验证冷/暖、8个端口的控制图像，并校验burst桥契约；`tools/verify_gdn_kn.py`已把新单测和`board_burst_ab`加入回归。
+
+```bash
+python3 -I tests/test_gdn_kn_pack.py
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/compare_gdn_kn_burst.py --tokens 8 --output evidence/my_kn_burst_ab.json
+```
+
+本轮只有主机侧验证通过（`evidence/gdn_align_host_v2/SUMMARY.json`、`evidence/gdn_align_kn_host_v2/SUMMARY.json`、Compiler standalone）；本机当前无`/dev/xdma0_*`且未加载xdma模块，**板级A/B和性能结论尚未产生**。早期`evidence/gdn_burst_exact_*`记录的是修复前"CSB burst short write"失败，不覆盖为本轮结果。host pack微测在本机约1.07–2.16x波动（受内存带宽/CPU状态影响），不是整网提速结论；仍为research-only，不设默认、不自动提交。
 
 ## MTP预测与开关（新增未提交）
 

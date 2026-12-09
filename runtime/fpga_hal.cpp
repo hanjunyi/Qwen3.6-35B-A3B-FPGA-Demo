@@ -20,6 +20,24 @@ struct Handle {
 };
 using HANDLE = Handle*;
 static thread_local std::string error;
+static thread_local HANDLE q36_active_device = nullptr;
+static bool q36_csb_burst_enabled = true;
+static uint64_t q36_burst_calls = 0, q36_burst_expanded_calls = 0;
+extern "C" void q36_csr_stats(uint64_t* counts) {
+    if (!counts) return;
+    counts[0] = q36_burst_calls;
+    counts[1] = q36_burst_expanded_calls;
+}
+extern "C" int q36_set_csb_burst(int enabled) {
+    if (enabled < 0 || enabled > 1) { error = "Invalid CSB burst flag"; return -1; }
+    q36_csb_burst_enabled = enabled != 0;
+    return 0;
+}
+struct Q36ActiveDevice {
+    HANDLE previous;
+    explicit Q36ActiveDevice(HANDLE h) : previous(q36_active_device) { q36_active_device = h; }
+    ~Q36ActiveDevice() { q36_active_device = previous; }
+};
 
 static void CSB_Write(HANDLE& h, uint32_t reg, uint32_t value) {
     if (!h || reg >= 1024) throw std::runtime_error("invalid CSB write");
@@ -50,6 +68,39 @@ static uint32_t CSB_Read(HANDLE& h, uint32_t reg) {
         throw std::runtime_error("FPGA completion timeout at R" + std::to_string(reg));
     return value;
 }
+// Generated csb_burst graphs emit one extern call for the contiguous F2W
+// register block 130..145. Coalesce the 16 per-register CSB_Write calls into
+// one native entry, keeping the same volatile MMIO stores, start accounting and
+// 100us guard that CSB_Write(reg145) applies. The XDMA user device rejects a
+// 64-byte pwrite at the CSR offset ("CSB burst short write"), so the burst is
+// emitted as register stores to the mapped control page, not a pwrite.
+extern "C" void CSB_Write_Burst_16(uint32_t base,
+    uint32_t v0,uint32_t v1,uint32_t v2,uint32_t v3,uint32_t v4,uint32_t v5,uint32_t v6,uint32_t v7,
+    uint32_t v8,uint32_t v9,uint32_t v10,uint32_t v11,uint32_t v12,uint32_t v13,uint32_t v14,uint32_t v15) {
+    HANDLE h = q36_active_device;
+    if (!h || base != 130) throw std::runtime_error("invalid CSB burst");
+    uint32_t words[16] = {v0,v1,v2,v3,v4,v5,v6,v7,v8,v9,v10,v11,v12,v13,v14,v15};
+    if (!q36_csb_burst_enabled) {
+        // Diagnostic A/B arm: expand to the exact per-register CSB_Write form
+        // used before csb_burst, with its own start accounting and 100us guard.
+        HANDLE ref = h;
+        for (uint32_t i = 0; i < 16; ++i) CSB_Write(ref, base + i, words[i]);
+        ++q36_burst_expanded_calls;
+        return;
+    }
+    ++q36_burst_calls;
+    h->start = std::chrono::steady_clock::now();
+    ++h->launches;
+    std::atomic_thread_fence(std::memory_order_seq_cst);
+    for (uint32_t i = 0; i < 16; ++i) h->regs[base + i] = words[i];
+    std::atomic_thread_fence(std::memory_order_seq_cst);
+    // Flush the posted MMIO write and allow the clock-domain start handshake to
+    // retire the previous done bit; same 100us guard as CSB_Write.
+    (void)h->regs[145];
+    const auto guard = std::chrono::steady_clock::now();
+    while (std::chrono::steady_clock::now() - guard < std::chrono::microseconds(100))
+        std::atomic_signal_fence(std::memory_order_seq_cst);
+}
 static int DDR_Write_bin(HANDLE&, const char*, uint64_t, uint64_t) {
     throw std::runtime_error("Use runtime packed-weight DMA loader, not generated file loader");
 }
@@ -61,6 +112,7 @@ static int DDR_Write_bin(HANDLE&, const char*, uint64_t, uint64_t) {
 #include "../generated_moe/bindings_moe.h"
 #include "../generated_gdn_fast/bindings_gdn_fast.h"
 #include "../generated_gdn_kn/bindings_gdn_kn.h"
+#include "../generated_gdn_km/bindings_gdn_km.h"
 #include "../generated_mtp/bindings_mtp.h"
 
 extern "C" const char* q36_error() { return error.c_str(); }
@@ -97,4 +149,5 @@ extern "C" int q36_graph(HANDLE h, int graph, const uint64_t* parameters,
 #include "c_state_io.inc"
 #include "gdn_stage_io.inc"
 #include "gdn_kn_io.inc"
+#include "gdn_km_io.inc"
 #include "c_numeric_api.inc"

@@ -26,22 +26,7 @@ static void load_params() {
 static void kvcache2hbm_step_1(HANDLE& device) {
   uint64_t feature_in_addr = hbm1;
   uint64_t feature_out_addr = hbm_cache0;
-  CSB_Write(device, 130, (((feature_in_addr & 1095216660480) >> 32) + ((feature_out_addr & 1095216660480) >> 24)));
-  CSB_Write(device, 131, ((uint32_t)feature_in_addr));
-  CSB_Write(device, 132, 32);
-  CSB_Write(device, 133, 32);
-  CSB_Write(device, 134, ((uint32_t)feature_out_addr));
-  CSB_Write(device, 135, 256);
-  CSB_Write(device, 136, 64);
-  CSB_Write(device, 137, 128);
-  CSB_Write(device, 138, 1);
-  CSB_Write(device, 139, 1);
-  CSB_Write(device, 140, 1);
-  CSB_Write(device, 141, 0);
-  CSB_Write(device, 142, 2);
-  CSB_Write(device, 143, 260);
-  CSB_Write(device, 144, 0);
-  CSB_Write(device, 145, 64);
+  CSB_Write_Burst_16(130, (((feature_in_addr & 1095216660480) >> 32) + ((feature_out_addr & 1095216660480) >> 24)), ((uint32_t)feature_in_addr), 32, 32, ((uint32_t)feature_out_addr), 256, 64, 128, 1, 1, 1, 0, 2, 260, 0, 64);
 #ifdef PRINT_STEP
   printf("start kvcache2hbm_step_1\n");
 #endif

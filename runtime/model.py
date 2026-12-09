@@ -24,7 +24,7 @@ class Decoder:
             raise ValueError('Batch MoE requires native FPGA provider and excludes approximate fused experts')
         self.moe_backend=moe_backend
         if moe_backend=='device':linear.prepare_moe_device()
-        if gdn_backend not in ('numpy','cpp','c1','c1-fused','c-hybrid','c-full','c-hybrid-stage','c-full-stage','c-k-narrow'):raise ValueError('Unsupported GDN backend')
+        if gdn_backend not in ('numpy','cpp','c1','c1-fused','c-hybrid','c-full','c-hybrid-stage','c-full-stage','c-k-narrow','c-k-multihead'):raise ValueError('Unsupported GDN backend')
         self.gdn_backend=gdn_backend
         self.layers=list(range(40)) if layers is None else list(layers)
         manifest=json.loads((ROOT/'generated/model_manifest.json').read_text())
@@ -51,9 +51,12 @@ class Decoder:
                 if gdn_backend=='cpp':
                     from runtime.cpp_math import NativeGDN
                     self.mixers[layer]=NativeGDN(*args)
-                elif gdn_backend in ('c-hybrid','c-full','c-hybrid-stage','c-full-stage','c-k-narrow'):
+                elif gdn_backend in ('c-hybrid','c-full','c-hybrid-stage','c-full-stage','c-k-narrow','c-k-multihead'):
                     if not hasattr(linear,'board'):raise ValueError('C device backend requires FPGA')
-                    if gdn_backend=='c-k-narrow':
+                    if gdn_backend=='c-k-multihead':
+                        from runtime.gdn_km import MultiHeadKStageFullGDN
+                        implementation=MultiHeadKStageFullGDN
+                    elif gdn_backend=='c-k-narrow':
                         from runtime.gdn_kn import KStageFullGDN
                         implementation=KStageFullGDN
                     elif gdn_backend.endswith('-stage'):
@@ -99,7 +102,7 @@ class Decoder:
             else:
                 context=self.mixers[layer].step(qkv,z,a,b)
                 elapsed=time.perf_counter()-tick
-                key='gdn_device_s' if self.gdn_backend in ('c-full','c-hybrid','c-full-stage','c-hybrid-stage','c-k-narrow','c1') else 'cpu_math_s'
+                key='gdn_device_s' if self.gdn_backend in ('c-full','c-hybrid','c-full-stage','c-hybrid-stage','c-k-narrow','c-k-multihead','c1') else 'cpu_math_s'
                 self.stats[key]=self.stats.get(key,0.)+elapsed
                 attention=self.linear(p+'.linear_attn.out_proj',context,4096,2048)
         else:
@@ -163,7 +166,7 @@ class Decoder:
                     else:
                         context=self.mixers[layer].step(qkv,z,a,b)
                         elapsed=time.perf_counter()-tick
-                        key='gdn_device_s' if self.gdn_backend in ('c-full','c-hybrid','c-full-stage','c-hybrid-stage','c-k-narrow','c1') else 'cpu_math_s'
+                        key='gdn_device_s' if self.gdn_backend in ('c-full','c-hybrid','c-full-stage','c-hybrid-stage','c-k-narrow','c-k-multihead','c1') else 'cpu_math_s'
                         self.stats[key]=self.stats.get(key,0.)+elapsed
                         attention.append(self.linear(p+'.linear_attn.out_proj',context,4096,2048))
                 else:

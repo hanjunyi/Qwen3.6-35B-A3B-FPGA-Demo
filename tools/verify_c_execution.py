@@ -22,7 +22,7 @@ from runtime.host_policy import bind_cpu
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', required=True)
-    parser.add_argument('--backend', choices=['c-hybrid', 'c-full', 'c-hybrid-stage', 'c-full-stage', 'c-k-narrow'], default='c-full')
+    parser.add_argument('--backend', choices=['c-hybrid', 'c-full', 'c-hybrid-stage', 'c-full-stage', 'c-k-narrow', 'c-k-multihead'], default='c-full')
     args = parser.parse_args()
     output = Path(args.output)
     if output.exists():

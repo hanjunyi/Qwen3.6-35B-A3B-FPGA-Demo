@@ -14,7 +14,7 @@ from tools.test_fpga_mvm import metrics
 
 def main():
     p=argparse.ArgumentParser();p.add_argument('--output',required=True)
-    p.add_argument('--gdn-backend',choices=['cpp','c1','c1-fused','c-hybrid','c-full','c-hybrid-stage','c-full-stage','c-k-narrow'],default='c1-fused')
+    p.add_argument('--gdn-backend',choices=['cpp','c1','c1-fused','c-hybrid','c-full','c-hybrid-stage','c-full-stage','c-k-narrow','c-k-multihead'],default='c1-fused')
     p.add_argument('--tokens',type=int,default=8);args=p.parse_args()
     if not 1<=args.tokens<=128:raise ValueError('Token count must be1..128')
     output=Path(args.output)
