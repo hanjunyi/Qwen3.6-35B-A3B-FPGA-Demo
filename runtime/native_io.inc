@@ -24,6 +24,7 @@ struct Q36NativeIO {
     std::vector<ZeroWindow> zero_windows;
     bool zero_narrow_enabled=true, zero_init_active=false;
     uint64_t zero_cold_inits=0,zero_skipped_writes=0,zero_skipped_reads=0,zero_witness_failures=0;
+    uint64_t narrow_read_skips=0; // Padding-only result ports not read back.
     double dma_seconds=0, exec_seconds=0;
     ~Q36NativeIO() { if(h2c>=0)close(h2c); if(c2h>=0)close(c2h); free(buffer); }
     void reserve(size_t n) {
@@ -188,7 +189,7 @@ extern "C" void q36_zero_stats(void* p,uint64_t* counts) {
     counts[0]=io.zero_cold_inits;counts[1]=io.zero_skipped_writes;
     counts[2]=io.zero_skipped_reads;counts[3]=io.zero_witness_failures;
     uint64_t ready=0;for(const auto& window:io.zero_windows)ready+=window.ready;
-    counts[4]=ready;counts[5]=io.zero_windows.size();
+    counts[4]=ready;counts[5]=io.zero_windows.size();counts[6]=io.narrow_read_skips;
 }
 extern "C" int q36_active_ports_probe(int channels) { return q36_active_ports(channels); }
 extern "C" int q36_graph_io(HANDLE h,void* opaque,int graph,const uint64_t* parameters,

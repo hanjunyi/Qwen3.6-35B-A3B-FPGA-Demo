@@ -78,8 +78,10 @@ extern "C" int q36_c_recurrent(HANDLE h,void* opaque,int layer,int bank,
             q36_c_recurrence_bind(h,inputs,nullptr,outputs);
         }
         io.exec_seconds+=std::chrono::duration<double>(std::chrono::steady_clock::now()-tick).count();
-        // Row-major per-head output:32rows,16FP16lanes/port; each usefulhead128.
-        for(int port=0;port<32;++port){
+        // Row-major per-head output: only the eight active ports carry data.
+        const int result_ports=io.zero_narrow_enabled?8:32;
+        io.narrow_read_skips+=32-result_ports;
+        for(int port=0;port<result_ports;++port){
             io.transfer(false,uint64_t(port)*(1ull<<28)+C_Y,1024);
             const auto* src=reinterpret_cast<const uint16_t*>(io.buffer+(C_Y&4095));
             if(port<8)for(int head=0;head<32;++head)for(int lane=0;lane<16;++lane)
@@ -92,7 +94,10 @@ extern "C" int q36_c_read_state(void* opaque,int layer,int bank,float* output){
     try{
         if(!opaque||layer<0||layer>=40||bank<0||bank>1||!output)throw std::runtime_error("Invalid C state diagnostic");
         auto& io=*static_cast<Q36NativeIO*>(opaque);const uint64_t base=C_STATE+uint64_t(layer)*C_LAYER_STRIDE+uint64_t(bank)*32*C_HEAD;
-        for(int port=0;port<32;++port){
+        // Diagnostic state readback has the same eight active result ports.
+        const int result_ports=io.zero_narrow_enabled?8:32;
+        io.narrow_read_skips+=32-result_ports;
+        for(int port=0;port<result_ports;++port){
             io.transfer(false,uint64_t(port)*(1ull<<28)+base,32*C_HEAD);
             const auto* data=reinterpret_cast<const uint16_t*>(io.buffer+(base&4095));
             if(port<8)for(int head=0;head<32;++head)for(int i=0;i<128;++i)for(int lane=0;lane<16;++lane)

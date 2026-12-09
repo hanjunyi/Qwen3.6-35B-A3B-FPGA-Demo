@@ -15,6 +15,7 @@ class FPGA:
     def __init__(self, timeout_ms=10000, native_io=True, debug_clear=False, wait_seconds=0):
         self.native_io=native_io;self.debug_clear=debug_clear;self.io_handle=None
         self.handle = None
+        self.control_device = None
         self.fds = []
         self.lockfd = -1
         self.poisoned = False
@@ -93,6 +94,14 @@ class FPGA:
         try:
             self.lockfd = acquire_fpga_lock(wait_seconds)
             self._check_foreign_owner()
+            # CSR BAR mapping was validated only for /dev/xdma0_user. Other
+            # driver nodes (control/bypass) have different semantics; never
+            # silently substitute them or touch system configuration.
+            if not Path('/dev/xdma0_user').exists():
+                raise RuntimeError('XDMA CSR device /dev/xdma0_user is unavailable; '
+                                   'the driver node layout changed. Wait for the validated '
+                                   'device to be restored; do not create or remap nodes.')
+            self.control_device = '/dev/xdma0_user'
             self.handle = self.lib.q36_open(b'/dev/xdma0_user', timeout_ms)
             if not self.handle:
                 raise RuntimeError(self.lib.q36_error().decode())
@@ -267,9 +276,9 @@ class FPGA:
 
     def zero_padding_stats(self):
         if not self.io_handle:return {}
-        values=(C.c_uint64*6)()
+        values=(C.c_uint64*7)()
         self.lib.q36_zero_stats(self.io_handle,values)
-        keys=('cold_inits','skipped_writes','skipped_reads','witness_failures','ready_windows','windows')
+        keys=('cold_inits','skipped_writes','skipped_reads','witness_failures','ready_windows','windows','narrow_read_skips')
         return dict(zip(keys,map(int,values)))
 
     def set_zero_narrow(self,enabled):

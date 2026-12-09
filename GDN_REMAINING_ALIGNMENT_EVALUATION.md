@@ -73,3 +73,27 @@
 - 不改旧四工程、工程5包、远端服务器代码；不改bitstream/驱动/系统配置；不kill他人进程、不删除或绕过共享锁；板级工具一律有限等待。
 - `production_promoted=false`，`c-k-narrow` 仍 research-only；默认`numpy`方案A、MTP默认2草稿与`--no-mtp`、CPU严格精度门槛、100us guard默认值均不变。
 - 新增文件头均注明 Created by hanjunyi；本轮不commit/push。
+
+## 第五波：host窄读收尾、多prompt验收与设备节点变化（2026-12-09，未提交）
+
+### 已实现（位级等价，主机契约验证）
+
+- **首消费者窄读的 host 边界等价**：`q36_c_numeric` 的 `kind==1/3` 输出、`q36_c_recurrent` 的 y 输出、`q36_c_read_state` 诊断读回，原先都循环32个端口但只有前8个端口写入 result。改为 `result_ports=io.zero_narrow_enabled?8:32`，复用第四波的窄搬运开关，不再读回24个纯padding端口；新增 `narrow_read_skips` 计数并写入 `q36_zero_stats`/`FPGA.zero_padding_stats()`/`run.json`/`KN_REPORT.json`。这不改图算术、不改设备读面，是工程5 A/B N32 与首消费者窄读在当前 host DMA 边界上的可移植等价；`--gdn-zero-narrow-off` 可作同板 A/B 对照。
+- **多prompt 对话级验收工具** `tools/compare_gdn_dialogs.py`：调用真正的 `tools/generate.py` 对话（不是 hidden/state A/B），多 prompt × `AB/BA/ABBA` 顺序，逐位比较 `generated_ids`/text/EOS，统计 prefill/decode TPS 与比值，并记录 `board_stats`/`zero_padding`/`control_device`。每次调用都走共享锁和有限等待；忙或设备不可用立即停止、不重试、不kill。已纳入 `tools/verify_gdn_kn.py` 的 `dialog_alignment` 板级步骤。
+- `tests/test_gdn_zero_padding.py` 增加窄读/统计/设备节点/对话工具契约；`tools/verify_gdn_kn.py` 识别设备不可用并停止后续板级步骤。主机回归 `evidence/gdn_align_host_v8/SUMMARY.json` PASS。
+
+### 设备节点变化（诚实记录，不是代码缺陷）
+
+- 本轮中途驱动重新加载：原已验证的 `/dev/xdma0_user` 消失，出现 `/dev/xdma0_control`、`/dev/xdma0_bypass*`；h2c/c2h 通道仍在，无外部进程占用。
+- 曾尝试把 `xdma0_control` 作为 CSR BAR 候选，最小只读打开成功，但 `compare_gdn_zero_padding.py` 实跑报 `FPGA completion timeout at R1`，证明其 mmap offset 0x20000 的语义与 `xdma0_user` 不等价；**已撤回候选适配**，`runtime/fpga.py` 现在只在 `/dev/xdma0_user` 缺失时给出明确错误，不静默替换、不创建/重映射系统节点、不改驱动参数或bitstream。
+- 失败证据：`evidence/gdn_dialogs_device_missing_v2/SUMMARY.json`（`HARDWARE_UNAVAILABLE`，无重试）、`evidence/gdn_align_board_unavailable_v1/SUMMARY.json`（harness 标记 `hardware_unavailable` 并停止后续板级步骤）。
+- 因此**本波窄读与多prompt工具只有主机侧验证，板级 A/B 与性能数据待 `/dev/xdma0_user` 恢复**。设备恢复后的复验命令：
+```bash
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/compare_gdn_zero_padding.py --tokens 8 --output evidence/my_narrow_ab.json
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/compare_gdn_dialogs.py --order AB --max-new-tokens 8 --output evidence/my_dialogs
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/verify_gdn_kn.py --output evidence/my_kn_board
+```
+
+### 仍未做（非 AUX，受地址空间/lowering/验收条件限制）
+
+常驻 Embedding + R40 行址控制 beat、完全无 host 重排的 GDN 常驻执行链、图级 `in_proj_a/b` 读面收窄（当前只做到 host DMA 端口等价）、工程5级 VCS/ABBA 位级与长上下文质量验收（工具与配对顺序已备，需设备恢复后多prompt实跑）。`production_promoted=false` 与全部默认设置不变；本波未commit/push。

@@ -49,13 +49,21 @@ def main():
             ('board_burst_ab', [sys.executable, '-I', str(ROOT / 'tools/compare_gdn_kn_burst.py'),
                                 '--tokens', '8', '--output', str(output / 'board_burst_ab.json')]),
             ('board_zero_padding_ab', [sys.executable, '-I', str(ROOT / 'tools/compare_gdn_zero_padding.py'),
-                                       '--tokens', '8', '--output', str(output / 'board_zero_padding_ab.json')])
+                                       '--tokens', '8', '--output', str(output / 'board_zero_padding_ab.json')]),
+            ('dialog_alignment', [sys.executable, '-I', str(ROOT / 'tools/compare_gdn_dialogs.py'),
+                                  '--prompts', '你好，请用一句话介绍自己。', '请用一句话介绍北京。',
+                                  '--order', 'AB', '--max-new-tokens', '8',
+                                  '--output', str(output / 'dialog_alignment')])
         ]
         for name, command in board_steps:
             rc, log = run(name, command, 'board_exactness')
             if 'FPGA xdma0 is busy' in log or 'already opened by PID' in log:
                 report['hardware_busy'] = True
                 report['board_steps_stopped'] = 'No further board jobs; coordinate with current user'
+                break
+            if 'is unavailable; the driver node layout changed' in log:
+                report['hardware_unavailable'] = True
+                report['board_steps_stopped'] = 'No further board jobs; validated CSR device must be restored'
                 break
     failures = [s['name'] for s in report['steps'] if s['exitcode']]
     report['status'] = 'CHECKS_HAVE_FAILURES' if failures else 'CHECKS_PASSED_FOR_REQUESTED_SCOPE'

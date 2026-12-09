@@ -114,6 +114,13 @@ Updated: 2026-12-07
 - Board evidence: `gdn_zero_padding_ab_v2.json` PASS (cold_inits=2, skipped_writes=480, skipped_reads=1088, witness_failures=0, ~120-204 fewer DMA calls/step), `gdn_zero_exact_v1.json`, `gdn_burst_ab_v1.json`, `gdn_zero_layer_v1.json`, `gdn_zero_execution_v1.json`, `gdn_zero_rollback_v1.json` PASS; `gdn_zero_cpu_accuracy_v1.json` FAIL as expected with unchanged strict gate. Third-wave `compare_gdn_kn_burst.py` board A/B finally completed and `verify_gdn_kn.py` gained `board_burst_ab`/`board_zero_padding_ab` steps.
 - All board tools use the shared flock with finite waits; no kills, no lock removal, no driver/bitstream/system changes. Default numpy, MTP, `--no-mtp`, 100us guard, research-only status and CPU accuracy gate unchanged. No commit/push.
 
+## GDN alignment wave 5 (2026-12-09, new uncommitted work)
+
+- Narrow-read finish: three host boundaries (`q36_c_numeric` kind1/3, `q36_c_recurrent` y, `q36_c_read_state`) previously read 32 ports but consumed only 8; now `result_ports=zero_narrow_enabled?8:32`, reusing the wave-4 switch, with `narrow_read_skips` in `q36_zero_stats`/`run.json`/`KN_REPORT.json`. Portable analogue of engineering5 first-consumer narrow read; no graph/arithmetic change, `--gdn-zero-narrow-off` gives same-board A/B.
+- Added `tools/compare_gdn_dialogs.py`: real `generate.py` dialogs (not hidden/state A/B), multi-prompt AB/BA/ABBA, exact `generated_ids`/text/EOS, prefill/decode TPS ratios, `board_stats`/`zero_padding`/`control_device` ledger, shared lock + finite wait, stops on busy/unavailable hardware with no retries or kills; added as `dialog_alignment` step in `verify_gdn_kn.py`. Host contracts in `tests/test_gdn_zero_padding.py`; `evidence/gdn_align_host_v8/SUMMARY.json` PASS.
+- Environment change (not a code defect): driver reload removed `/dev/xdma0_user` and exposed `/dev/xdma0_control`/`xdma0_bypass*`. A trial substitution of `xdma0_control` gave `FPGA completion timeout at R1`; the candidate was withdrawn and `runtime/fpga.py` now fails clearly when the validated user node is absent, with no system-node/driver/bitstream changes. Evidence `gdn_dialogs_device_missing_v2/SUMMARY.json`, `gdn_align_board_unavailable_v1/SUMMARY.json`.
+- Consequence: wave-5 narrow reads and dialog tool have host-level validation only; board A/B and speed numbers are pending until `/dev/xdma0_user` returns. Default numpy/MTP/100us guard/`c-k-narrow` research-only status unchanged; no commit/push.
+
 ## Explicit limitations / next work
 
 - Scheme A execution works for tested short chat; broad quality, raw-token discrepancies and long-context accuracy unresolved.

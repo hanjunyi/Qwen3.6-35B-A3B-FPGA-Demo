@@ -164,7 +164,8 @@ def main():
                                     'fused_experts':args.fused_experts,'moe_backend':args.moe_backend,
                                     'start_guard_us':args.start_guard_us,
                                     'start_guard_mode':args.start_guard_mode,
-                                    'zero_narrow':not args.gdn_zero_narrow_off}
+                                    'zero_narrow':not args.gdn_zero_narrow_off,
+                                    'control_device':board.control_device}
             print(f'HBM CACHE: {args.expert_slots}/{provider.max_slots} slots/layer, policy={args.cache_policy}, shared experts resident',flush=True)
             report['hbm_layout']=provider.layout
         else:provider=CPULinear(assets)

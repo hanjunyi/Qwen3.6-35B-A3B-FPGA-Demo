@@ -26,7 +26,11 @@ extern "C" int q36_c_numeric(HANDLE h,void* opaque,int kind,const float* first,c
         io.exec_seconds+=std::chrono::duration<double>(std::chrono::steady_clock::now()-tick).count();
         if(kind==0)q36_receive_feature(io,result,8192,out);
         else if(kind==1||kind==3){
-            for(int port=0;port<32;++port){
+            // Engineering5 first-consumer narrow read analogue: only the eight
+            // active ports carry result channels; the other 24 are padding.
+            const int result_ports=io.zero_narrow_enabled?8:32;
+            io.narrow_read_skips+=32-result_ports;
+            for(int port=0;port<result_ports;++port){
                 io.transfer(false,uint64_t(port)*(1ull<<28)+out,1024);
                 const auto* p=reinterpret_cast<const uint16_t*>(io.buffer+(out&4095));
                 if(port<8)for(int row=0;row<32;++row)for(int lane=0;lane<16;++lane)

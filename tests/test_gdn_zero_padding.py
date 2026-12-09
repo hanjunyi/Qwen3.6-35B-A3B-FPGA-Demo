@@ -77,5 +77,35 @@ class ZeroPaddingContracts(unittest.TestCase):
         self.assertIn('board.set_start_guard_us(100)', guard)
 
 
+    def test_narrow_result_reads_and_device_contract(self):
+        numeric = (ROOT / 'runtime/c_numeric_api.inc').read_text()
+        state = (ROOT / 'runtime/c_state_io.inc').read_text()
+        native = (ROOT / 'runtime/native_io.inc').read_text()
+        api = (ROOT / 'runtime/fpga.py').read_text()
+        cli = (ROOT / 'tools/generate.py').read_text()
+        # Three host boundaries read only the eight active result ports.
+        self.assertEqual(numeric.count('const int result_ports=io.zero_narrow_enabled?8:32;'), 1)
+        self.assertEqual(state.count('const int result_ports=io.zero_narrow_enabled?8:32;'), 2)
+        self.assertEqual(numeric.count('io.narrow_read_skips+=32-result_ports;'), 1)
+        self.assertEqual(state.count('io.narrow_read_skips+=32-result_ports;'), 2)
+        self.assertIn('narrow_read_skips', native)
+        self.assertIn('counts[6]=io.narrow_read_skips', native)
+        self.assertIn("'narrow_read_skips'", api)
+        self.assertIn('(C.c_uint64*7)()', api)
+        # CSR BAR device must stay the validated user node; no silent fallback.
+        self.assertIn('XDMA CSR device /dev/xdma0_user is unavailable', api)
+        self.assertNotIn("b'/dev/xdma0_control'", api)
+        self.assertNotIn("b'/dev/xdma0_bypass'", api)
+        self.assertIn("'control_device':board.control_device", cli)
+        dialogs = (ROOT / 'tools/compare_gdn_dialogs.py').read_text()
+        self.assertIn('Created by hanjunyi', dialogs[:120])
+        for text in ["choices=['AB', 'BA', 'ABBA']", "'--no-mtp', '--backend', 'fpga'",
+                     'generated_ids', 'decode_ratio', 'hardware_unavailable',
+                     'No further board jobs; no retries or kills']:
+            self.assertIn(text, dialogs)
+        self.assertNotIn('kill(', dialogs)
+        self.assertNotIn('LOCK_PATH', dialogs)
+
+
 if __name__ == '__main__':
     unittest.main()

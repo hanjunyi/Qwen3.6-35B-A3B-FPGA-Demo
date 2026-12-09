@@ -34,6 +34,13 @@ guard诊断：--start-guard-us 0..1000、--start-guard-mode fixed|adaptive；OPE
 默认fixed/100us不变；adaptive done位栅栏实测失败保留，guard缩短只是诊断不推广。
 长生成guard100/50/0 decode0.647/0.899/1.359TPS，31ID/EOS一致；CPU严格精度门仍FAIL；不commit/push。
 
+GDN对齐第五波（新增未提交）：
+窄读收尾：三处host边界只读8个有效端口，narrow_read_skips记账；--gdn-zero-narrow-off对照。
+多prompt对话验收：OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/compare_gdn_dialogs.py --order AB --max-new-tokens 8 --output evidence/my_dialogs
+支持--prompts/--order ABBA/--guard，逐位比较IDs/text/EOS并统计prefill/decode TPS；已纳入verify_gdn_kn.py的dialog_alignment步骤。
+驱动重载后/dev/xdma0_user消失、control节点CSR语义不等价（R1 timeout），已撤回候选并明确报错；板级A/B与速度待user节点恢复，不改系统配置/bitstream。
+主机回归evidence/gdn_align_host_v8/SUMMARY.json PASS；详情GDN_REMAINING_ALIGNMENT_EVALUATION.md第五波；不commit/push。
+
 GDN阶段合批（用户已提交，完整C的NPU路径，不是A）：
 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/generate.py --no-mtp --backend fpga --gdn-backend c-full-stage --moe-backend batch --moe-prefill-groups --expert-slots 86 --fpga-wait-seconds 120 --prompt '你好，请用一句话介绍自己。' --max-new-tokens 32 --output runs/my_gdn_stage
 同条件原C对照改--gdn-backend c-full；decode0.422→0.592TPS，31ID一致，仍慢于A。

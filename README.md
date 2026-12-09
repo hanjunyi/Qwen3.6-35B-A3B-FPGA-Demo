@@ -69,6 +69,17 @@ OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/compare_start_guard.py
 
 同板窄端口A/B、8步exactness、16token单层、grouped/serial/reset、强制回退、CSR burst A/B全部PASS；CPU严格精度门仍FAIL。guard100/50/0 长生成31 ID/EOS一致，decode 0.647/0.899/1.359TPS，但**guard缩短仅诊断、不推广**（历史stale R1=1事故+单板单prompt不足以证明安全）。默认100us、默认A/MTP/`c-k-narrow`、100us guard与research-only标记均不变；本轮不commit/push。
 
+## GDN对齐第五波（新增未提交）
+
+窄读收尾：三处 host 边界由读32端口改为只读8个有效端口（`--gdn-zero-narrow-off` 可对照），新增 `narrow_read_skips` 记账；`tools/compare_gdn_dialogs.py` 做多 prompt 对话级 IDs/text/EOS 逐位与 prefill/decode 速度配对（AB/BA/ABBA），已纳入 `verify_gdn_kn.py`。主机契约/回归 PASS。
+
+**板级验证受阻**：驱动重载后 `/dev/xdma0_user` 消失、出现 `xdma0_control`/`xdma0_bypass*`；`control` 节点的 CSR 语义不等价（实跑 `FPGA completion timeout at R1`），已撤回候选并改为明确报错，不改系统配置/bitstream。待 `xdma0_user` 恢复后跑：
+```bash
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/compare_gdn_zero_padding.py --tokens 8 --output evidence/my_narrow_ab.json
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/compare_gdn_dialogs.py --order AB --max-new-tokens 8 --output evidence/my_dialogs
+```
+详见 **GDN_REMAINING_ALIGNMENT_EVALUATION.md** 第五波。本波未commit/push。
+
 ## MTP预测与开关（新增未提交）
 
 默认MTP开启，每轮最多2个草稿，`--mtp-steps 1..8`可配置；`--no-mtp`完全关闭，普通greedy不加载MTP资产。MTP是实际量化FC＋full-attention/MoE预测层，共享本地embedding/LMhead；草稿必须由主模型校验，不直接输出。
