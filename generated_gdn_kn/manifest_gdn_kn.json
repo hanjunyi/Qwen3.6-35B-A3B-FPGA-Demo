@@ -66,7 +66,7 @@
     {
       "name": "q36_kn_read",
       "header": "q36_kn_read.h",
-      "sha256": "e77314effc5fdef102c39fb17ad2954d55aac436438a334a5314302aa0624465",
+      "sha256": "8d72a5cde093bb96c6473cf839115c0db1a57161106d5742e86696d30ef1ab71",
       "inputs": [
         {
           "name": "vector",
@@ -210,7 +210,7 @@
     {
       "name": "q36_kn_outer",
       "header": "q36_kn_outer.h",
-      "sha256": "3be7fed43260f95efcdfa92cdb3d93b5a93cafcb59f3cafa07787228bf9725fb",
+      "sha256": "f019f9600db34b845b5985066c55ea559b47b3f1b52cb663b896202e427ef836",
       "inputs": [
         {
           "name": "column",

@@ -98,6 +98,10 @@ OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/compare_gdn_dialogs.py
 
 `--gdn-fast-start` 显式诊断快路径（内部 flush posted-write 栅栏，默认 fixed/100us 不变）；`verify_generate_speed.py --fast-start` 做两臂长生成对照。实测 31 token IDs/EOS/text 逐位一致，decode **0.657→1.401 TPS**（2.133x）、prefill 0.633→1.269、wall 77.84→38.52s，launches/DMA/记账两臂完全相同（`evidence/generate_speed_fast_start_v1`）。192-token 长上下文对照也 PASS（prefill 0.731→1.734）。仍 diagnostic_only、不推广为默认，详见 **GDN_REMAINING_ALIGNMENT_EVALUATION.md** 第九波；未commit/push。
 
+## GDN对齐第十波（新增未提交）
+
+补齐 MVM CSR 合写（工程5 R65–R67 的非AUX类比）：Compiler `csb_burst` 属性生成 `CSB_Write_Burst_33`，HAL 保持同MMIO写/启动计数/guard 模式，`--gdn-kn-expand-mvm-burst` 可展开做A/B。同板8步、16token单层、fast-start长生成全部逐位一致；但**无可测提速**（1.401 vs 1.401 TPS），guard 去掉后瓶颈是设备执行/done轮询，不是host CSR写。详见 **GDN_REMAINING_ALIGNMENT_EVALUATION.md** 第十波；未commit/push。
+
 ## MTP预测与开关（新增未提交）
 
 默认MTP开启，每轮最多2个草稿，`--mtp-steps 1..8`可配置；`--no-mtp`完全关闭，普通greedy不加载MTP资产。MTP是实际量化FC＋full-attention/MoE预测层，共享本地embedding/LMhead；草稿必须由主模型校验，不直接输出。

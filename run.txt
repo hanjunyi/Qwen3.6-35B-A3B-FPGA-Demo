@@ -62,6 +62,10 @@ GDN对齐第九波（新增未提交）：
 去掉--gdn-fast-start即默认对照；verify_generate_speed.py --fast-start可自动两臂比对。
 实测decode0.657→1.401TPS(2.133x)、prefill0.633→1.269，31ID/EOS/text一致，launches/DMA相同；192token长上下文PASS；diagnostic_only不推广；未commit/push。
 
+GDN对齐第十波（新增未提交）：
+MVM CSR合写CSB_Write_Burst_33（Compiler csb_burst属性+HAL实现），--gdn-kn-expand-mvm-burst展开对照，tools/compare_gdn_mvm_burst.py同板A/B。
+8步/16token单层/fast-start长生成全逐位一致，decode 1.401vs1.401TPS无提速；默认合写开启但不作提速宣传；未commit/push。
+
 GDN阶段合批（用户已提交，完整C的NPU路径，不是A）：
 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/generate.py --no-mtp --backend fpga --gdn-backend c-full-stage --moe-backend batch --moe-prefill-groups --expert-slots 86 --fpga-wait-seconds 120 --prompt '你好，请用一句话介绍自己。' --max-new-tokens 32 --output runs/my_gdn_stage
 同条件原C对照改--gdn-backend c-full；decode0.422→0.592TPS，31ID一致，仍慢于A。

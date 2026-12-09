@@ -106,6 +106,21 @@ class KNPacking(unittest.TestCase):
 
 
 class KNBurstContract(unittest.TestCase):
+    def test_mvm_burst_tool_and_switch(self):
+        hal = (ROOT / 'runtime/fpga_hal.cpp').read_text()
+        api = (ROOT / 'runtime/fpga.py').read_text()
+        cli = (ROOT / 'tools/generate.py').read_text()
+        tool = (ROOT / 'tools/compare_gdn_mvm_burst.py').read_text()
+        self.assertIn('q36_mvm_burst_enabled = true', hal)
+        self.assertIn('q36_set_mvm_burst', hal)
+        self.assertIn('def set_mvm_burst', api)
+        self.assertIn("'mvm_burst_calls'", api)
+        self.assertIn('--gdn-kn-expand-mvm-burst', cli)
+        self.assertIn("'mvm_csr_burst'", cli)
+        self.assertIn('Created by hanjunyi', tool[:120])
+        self.assertIn('board.set_mvm_burst(burst)', tool)
+        self.assertIn('csr_stats', tool)
+
     def test_control_template_is_the_inference_path(self):
         bridge = (ROOT / 'runtime/gdn_kn_io.inc').read_text()
         self.assertIn('if(q36_kn_pack_control(io.buffer,port,int(full),int(port==0),', bridge)
@@ -137,12 +152,15 @@ class KNBurstContract(unittest.TestCase):
         bridge = (ROOT / 'runtime/gdn_kn_io.inc').read_text()
         experimental = (ROOT / 'runtime/gdn_km_io.inc').read_text()
         self.assertIn('extern "C" void CSB_Write_Burst_16', hal)
+        self.assertIn('extern "C" void CSB_Write_Burst_33', hal)
+        self.assertIn('q36_set_mvm_burst', hal)
+        self.assertIn('q36_mvm_burst_enabled = true', hal)
         self.assertIn('if (!h || base != 130)', hal)
         self.assertIn('h->regs[base + i] = words[i]', hal)
         self.assertIn('q36_start_guard_us = 100', hal)
         self.assertIn('std::chrono::microseconds(q36_start_guard_us)', hal)
         burst = hal[hal.index('extern "C" void CSB_Write_Burst_16'):]
-        burst = burst[:burst.index('static int DDR_Write_bin')]
+        burst = burst[:burst.index('// Generated csb_burst MVM graphs')]
         self.assertNotIn('pwrite', burst)
         self.assertNotIn('CSB burst short write', burst.replace(
             '("CSB burst short write")', ''))  # comment may document the old failure
@@ -155,6 +173,17 @@ class KNBurstContract(unittest.TestCase):
                     calls.append((header.name, line.strip()))
         self.assertEqual({name for name, _ in calls},
                          {'q36_kn_read.h', 'q36_kn_outer.h'})
+        mvm_calls = []
+        for header in sorted((ROOT / 'generated_gdn_kn').glob('q36_kn_*.h')):
+            for line in header.read_text().splitlines():
+                if 'CSB_Write_Burst_33(' in line:
+                    mvm_calls.append((header.name, line.strip()))
+        self.assertEqual({name for name, _ in mvm_calls},
+                         {'q36_kn_read.h', 'q36_kn_outer.h'})
+        for _, line in mvm_calls:
+            body = line[line.index('CSB_Write_Burst_33(') + len('CSB_Write_Burst_33('):]
+            self.assertTrue(body.startswith('2,'))
+            self.assertEqual(body.count(',') + 1, 34)  # base + 33 registers
         for _, line in calls:
             body = line[line.index('CSB_Write_Burst_16(') + len('CSB_Write_Burst_16('):]
             self.assertTrue(body.startswith('130,'))

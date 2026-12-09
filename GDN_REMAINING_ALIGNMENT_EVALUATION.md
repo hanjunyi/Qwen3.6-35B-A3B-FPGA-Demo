@@ -178,3 +178,20 @@ OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/generate.py \
 ```
 
 主机回归 `evidence/gdn_align_host_v15/SUMMARY.json` PASS。剩余真正未做的非 AUX 项不变（常驻 Embedding + R40 行址、完全无 host 重排的 GDN 常驻执行链、VCS 级位级/>192 token 质量验收）。`production_promoted=false` 不变，本波未commit/push。
+
+## 第十波：MVM CSR 合写（非 AUX 的 R65–R67 类比，2026-12-09，未提交）
+
+F2W 的 `csb_burst` 已把130..145共16个CSR寄存器写合成一次 native 调用；MVM 每次 START 前仍有 reg2..34 共33个独立 `CSB_Write`。本波用合法 lowering 补齐这一半：
+
+- Compiler 副本：`MVMF16xF16Attrs` 增加 `csb_burst` 属性；`dlavm/driver/op/nn/ohbm/mvm.py` 的 OHBM0323 atom（0807 版本回退实际使用）在编译期 flag 下把33个 `CSB_Write` 合成一次 `ir.ExternCall("CSB_Write_Burst_33", [2] + values)`，仍由生成图 `While(CSB_Read(1)!=1)` 轮询完成，不手写CSR、不走 pwrite。`qwen36_gdn_kn_stage.py` 给 `q36_kn_read`/`q36_kn_outer` 的 `mvm_f16xf16` 加 `csb_burst=True`，重新走 `adr → infer_type → backend.build → get_source` 生成头并 export。
+- Demo HAL：`CSB_Write_Burst_33` 用同一套 volatile MMIO 写、启动计数、guard 模式（fixed/adaptive/flush）；诊断开关 `q36_set_mvm_burst`/`FPGA.set_mvm_burst`/`--gdn-kn-expand-mvm-burst` 可展开成精确33次 `CSB_Write` 做 A/B；`q36_csr_stats` 增记 `mvm_burst_calls`/`mvm_burst_expanded_calls`，`run.json` 增加 `optimization.mvm_csr_burst`。
+- 工具/契约：`tools/compare_gdn_mvm_burst.py` 同板 A/B，`verify_gdn_kn.py` 增 `board_mvm_burst_ab`，Compiler standalone 的 C++ stub 与 `test_gdn_kn_pack.py` 覆盖 burst33 的 base/寄存器数/开关。
+
+| 证据 | 结果 |
+|---|---|
+| `evidence/gdn_mvm_burst_ab_v1.json` | PASS，8步 hidden/state逐位、launches相同；`mvm_burst_calls=768`、`mvm_burst_expanded_calls=768` |
+| `evidence/gdn_mvm_burst_exact_v1.json` | PASS，`c-full-stage` vs `c-k-narrow` 8步逐位 |
+| `evidence/gdn_mvm_burst_layer_v1.json` | PASS，16真实token单层 hidden/state/routes 全exact |
+| `evidence/gdn_mvm_burst_fast_v1` vs `gdn_mvm_expand_fast_v1` | 同 `--gdn-fast-start` 长生成，31 ID/EOS/text 相同，decode **1.401 vs 1.401 TPS**、prefill 1.266 vs 1.265、`mvm_s` 7.178 vs 7.178s、launches 425503 相同 |
+
+**诚实结论**：控制合写在功能上完全对齐（逐位一致、可展开回原形式），但在当前硬件上**没有可测速度收益** —— guard 去掉后每次 MVM 约51us 主要来自设备执行和 done 轮询，33次 host MMIO 写不是瓶颈。该合写默认开启（减少 host 调用与 fence），不作为提速宣传。主机回归 `evidence/gdn_align_host_v18/SUMMARY.json` PASS，默认设置与 `production_promoted=false` 不变，本波未commit/push。

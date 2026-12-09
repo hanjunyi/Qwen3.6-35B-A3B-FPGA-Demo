@@ -52,6 +52,8 @@ def main():
                              '--tokens', '8', '--output', str(output / 'board_exact.json')]),
             ('board_burst_ab', [sys.executable, '-I', str(ROOT / 'tools/compare_gdn_kn_burst.py'),
                                 '--tokens', '8', '--output', str(output / 'board_burst_ab.json')]),
+            ('board_mvm_burst_ab', [sys.executable, '-I', str(ROOT / 'tools/compare_gdn_mvm_burst.py'),
+                                    '--tokens', '8', '--output', str(output / 'board_mvm_burst_ab.json')]),
             ('board_zero_padding_ab', [sys.executable, '-I', str(ROOT / 'tools/compare_gdn_zero_padding.py'),
                                        '--tokens', '8', '--output', str(output / 'board_zero_padding_ab.json')]),
             ('dialog_alignment', [sys.executable, '-I', str(ROOT / 'tools/compare_gdn_dialogs.py'),

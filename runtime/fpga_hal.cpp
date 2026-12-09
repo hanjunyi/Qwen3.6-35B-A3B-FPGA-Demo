@@ -57,10 +57,19 @@ static void q36_wait_done_clear(HANDLE& h, uint32_t done_reg) {
     }
 }
 static uint64_t q36_burst_calls = 0, q36_burst_expanded_calls = 0;
+static uint64_t q36_mvm_burst_calls = 0, q36_mvm_burst_expanded_calls = 0;
+static bool q36_mvm_burst_enabled = true;
 extern "C" void q36_csr_stats(uint64_t* counts) {
     if (!counts) return;
     counts[0] = q36_burst_calls;
     counts[1] = q36_burst_expanded_calls;
+    counts[2] = q36_mvm_burst_calls;
+    counts[3] = q36_mvm_burst_expanded_calls;
+}
+extern "C" int q36_set_mvm_burst(int enabled) {
+    if (enabled < 0 || enabled > 1) { error = "Invalid MVM burst flag"; return -1; }
+    q36_mvm_burst_enabled = enabled != 0;
+    return 0;
 }
 extern "C" int q36_set_csb_burst(int enabled) {
     if (enabled < 0 || enabled > 1) { error = "Invalid CSB burst flag"; return -1; }
@@ -136,6 +145,40 @@ extern "C" void CSB_Write_Burst_16(uint32_t base,
     (void)h->regs[145];
     if (q36_start_guard_mode == 1) q36_wait_done_clear(h, 129);
     if (q36_start_guard_mode == 2) q36_posted_write_flush(h, 145, words[15]);
+    if (q36_start_guard_mode == 0) {
+        const auto guard = std::chrono::steady_clock::now();
+        while (std::chrono::steady_clock::now() - guard < std::chrono::microseconds(q36_start_guard_us))
+            std::atomic_signal_fence(std::memory_order_seq_cst);
+    }
+}
+// Generated csb_burst MVM graphs emit one extern call for the contiguous
+// reg2..34 block (start at reg34). Same volatile MMIO stores, start accounting
+// and guard modes as CSB_Write / CSB_Write_Burst_16; no pwrite to the CSR page.
+extern "C" void CSB_Write_Burst_33(uint32_t base,
+    uint32_t v0,uint32_t v1,uint32_t v2,uint32_t v3,uint32_t v4,uint32_t v5,uint32_t v6,uint32_t v7,
+    uint32_t v8,uint32_t v9,uint32_t v10,uint32_t v11,uint32_t v12,uint32_t v13,uint32_t v14,uint32_t v15,
+    uint32_t v16,uint32_t v17,uint32_t v18,uint32_t v19,uint32_t v20,uint32_t v21,uint32_t v22,uint32_t v23,
+    uint32_t v24,uint32_t v25,uint32_t v26,uint32_t v27,uint32_t v28,uint32_t v29,uint32_t v30,
+    uint32_t v31,uint32_t v32) {
+    HANDLE h = q36_active_device;
+    if (!h || base != 2) throw std::runtime_error("invalid MVM CSR burst");
+    uint32_t words[33] = {v0,v1,v2,v3,v4,v5,v6,v7,v8,v9,v10,v11,v12,v13,v14,v15,
+                          v16,v17,v18,v19,v20,v21,v22,v23,v24,v25,v26,v27,v28,v29,v30,v31,v32};
+    if (!q36_mvm_burst_enabled) {
+        HANDLE ref = h;
+        for (uint32_t i = 0; i < 33; ++i) CSB_Write(ref, base + i, words[i]);
+        ++q36_mvm_burst_expanded_calls;
+        return;
+    }
+    ++q36_mvm_burst_calls;
+    h->start = std::chrono::steady_clock::now();
+    ++h->launches;
+    std::atomic_thread_fence(std::memory_order_seq_cst);
+    for (uint32_t i = 0; i < 33; ++i) h->regs[base + i] = words[i];
+    std::atomic_thread_fence(std::memory_order_seq_cst);
+    (void)h->regs[34];
+    if (q36_start_guard_mode == 1) q36_wait_done_clear(h, 1);
+    if (q36_start_guard_mode == 2) q36_posted_write_flush(h, 34, words[32]);
     if (q36_start_guard_mode == 0) {
         const auto guard = std::chrono::steady_clock::now();
         while (std::chrono::steady_clock::now() - guard < std::chrono::microseconds(q36_start_guard_us))

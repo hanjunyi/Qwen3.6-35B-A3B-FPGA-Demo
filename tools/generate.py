@@ -45,6 +45,8 @@ def main():
     p.add_argument('--gdn-kn-witness',action='store_true',help='Enable warm K-padding readback audit for c-k-narrow')
     p.add_argument('--gdn-kn-expand-burst',action='store_true',
                    help='Diagnostic: expand coalesced F2W CSR burst into 16x CSB_Write; K-narrow only')
+    p.add_argument('--gdn-kn-expand-mvm-burst',action='store_true',
+                   help='Diagnostic: expand coalesced MVM CSR burst into 33x CSB_Write; K-narrow only')
     p.add_argument('--gdn-zero-narrow-off',action='store_true',
                    help='Diagnostic: disable session zero padding and narrow feature port transfers')
     p.add_argument('--start-guard-us',type=int,default=100,
@@ -61,8 +63,8 @@ def main():
     if args.gdn_fast_start and args.start_guard_mode!='fixed':
         raise ValueError('--gdn-fast-start cannot be combined with an explicit --start-guard-mode')
     effective_mode='flush' if args.gdn_fast_start else args.start_guard_mode
-    if args.gdn_kn_expand_burst and args.gdn_backend not in ('c-k-narrow','c-k-multihead'):
-        raise ValueError('--gdn-kn-expand-burst requires a K-narrow GDN backend')
+    if (args.gdn_kn_expand_burst or args.gdn_kn_expand_mvm_burst) and args.gdn_backend not in ('c-k-narrow','c-k-multihead'):
+        raise ValueError('--gdn-kn-expand-*-burst requires a K-narrow GDN backend')
     if args.gdn_backend in ('c-k-narrow','c-k-multihead'):
         if args.mtp:raise ValueError(args.gdn_backend+' first integration requires --no-mtp')
         if args.backend!='fpga' or args.python_io:raise ValueError(args.gdn_backend+' requires FPGA native I/O')
@@ -164,8 +166,11 @@ def main():
             if args.gdn_backend in ('c-k-narrow','c-k-multihead'):
                 board.set_kn_witness(args.gdn_kn_witness)
                 board.set_csb_burst(not args.gdn_kn_expand_burst)
+                board.set_mvm_burst(not args.gdn_kn_expand_mvm_burst)
                 if args.gdn_kn_expand_burst:
                     print('DIAGNOSTIC: F2W CSR burst expanded to per-register CSB_Write',flush=True)
+                if args.gdn_kn_expand_mvm_burst:
+                    print('DIAGNOSTIC: MVM CSR burst expanded to 33x CSB_Write',flush=True)
             provider=FPGALinear(assets,board,args.expert_slots,args.cache_policy,args.cache_horizon,c1_fused=args.gdn_backend=='c1-fused',mtp_assets=mtp_assets)
             report['optimization']={'native_io':not args.python_io,'debug_clear':args.debug_clear,
                                     'hardware_argmax':not args.python_io and not args.full_logits,
@@ -174,6 +179,7 @@ def main():
                                     'start_guard_mode':effective_mode,
                                     'gdn_fast_start':args.gdn_fast_start,
                                     'zero_narrow':not args.gdn_zero_narrow_off,
+                                    'mvm_csr_burst':not args.gdn_kn_expand_mvm_burst,
                                     'control_device':board.control_device}
             print(f'HBM CACHE: {args.expert_slots}/{provider.max_slots} slots/layer, policy={args.cache_policy}, shared experts resident',flush=True)
             report['hbm_layout']=provider.layout

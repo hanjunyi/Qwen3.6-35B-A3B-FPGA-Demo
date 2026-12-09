@@ -38,6 +38,8 @@ class FPGA:
         self.lib.q36_kn_set_witness.restype=C.c_int
         self.lib.q36_set_csb_burst.argtypes=[C.c_int]
         self.lib.q36_set_csb_burst.restype=C.c_int
+        self.lib.q36_set_mvm_burst.argtypes=[C.c_int]
+        self.lib.q36_set_mvm_burst.restype=C.c_int
         self.lib.q36_csr_stats.argtypes=[C.POINTER(C.c_uint64)]
         self.lib.q36_csr_stats.restype=None
         self.lib.q36_set_zero_narrow.argtypes=[C.c_void_p,C.c_int]
@@ -270,9 +272,17 @@ class FPGA:
             raise RuntimeError(self.lib.q36_error().decode())
 
     def csr_stats(self):
-        values=(C.c_uint64*2)()
+        values=(C.c_uint64*4)()
         self.lib.q36_csr_stats(values)
-        return {'coalesced_burst_calls':int(values[0]),'expanded_burst_calls':int(values[1])}
+        return {'coalesced_burst_calls':int(values[0]),'expanded_burst_calls':int(values[1]),
+                'mvm_burst_calls':int(values[2]),'mvm_burst_expanded_calls':int(values[3])}
+
+    def set_mvm_burst(self,enabled):
+        """Diagnostic A/B: coalesced MVM CSR writes vs exact 33x CSB_Write expansion."""
+        rc=self.lib.q36_set_mvm_burst(int(enabled))
+        if rc:
+            self.poisoned=True
+            raise RuntimeError(self.lib.q36_error().decode())
 
     def zero_padding_stats(self):
         if not self.io_handle:return {}

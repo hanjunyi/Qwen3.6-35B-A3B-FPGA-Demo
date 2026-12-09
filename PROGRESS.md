@@ -146,6 +146,12 @@ Updated: 2026-12-07
 - Long-context acceptance extended 128 -> 192 tokens: `gdn_flush_long_context192_v1/SUMMARY.json` PASS (exact IDs/text/EOS, prefill 0.731 -> 1.734, decode 0.694 -> 1.597).
 - `--gdn-fast-start` remains diagnostic_only, not production promoted (no VCS/RTL handshake proof, historical stale R1=1 failure, single board, <=192-token contexts). Hard-limited unimplemented items unchanged. Host regression `gdn_align_host_v15/SUMMARY.json` PASS; no commit/push.
 
+## GDN alignment wave 10 (2026-12-09, new uncommitted work)
+
+- Completed the non-AUX analogue of engineering5 R65-R67 combined CSR writes: Compiler copy gets `csb_burst` on `mvm_f16xf16` (OHBM0323 atom emits `ir.ExternCall("CSB_Write_Burst_33", [2]+values)` for reg2..34); `qwen36_gdn_kn_stage.py` enables it for `q36_kn_read`/`q36_kn_outer`, headers regenerated/exported. HAL `CSB_Write_Burst_33` keeps identical MMIO stores, start accounting and guard modes; `--gdn-kn-expand-mvm-burst` expands to exact 33x CSB_Write for A/B; `q36_csr_stats` and `run.json` record the mode.
+- Evidence PASS: `gdn_mvm_burst_ab_v1.json` (8-step exactness, launch parity), `gdn_mvm_burst_exact_v1.json`, `gdn_mvm_burst_layer_v1.json`, and fast-start long generation `gdn_mvm_burst_fast_v1` vs `gdn_mvm_expand_fast_v1` (31 IDs/EOS/text identical, decode 1.401 vs 1.401 TPS, mvm_s 7.178s both). **No measurable speed gain** -- after guard removal ~51us/MVM is device execution/done polling, not host MMIO writes. Coalescing stays default-on for fewer host calls/fences, not promoted as speedup.
+- `tools/compare_gdn_mvm_burst.py` added, `verify_gdn_kn.py` gained `board_mvm_burst_ab`, Compiler standalone C++ stub and `test_gdn_kn_pack.py` cover burst33 contracts. Host regression `gdn_align_host_v18/SUMMARY.json` PASS; no commit/push.
+
 ## Explicit limitations / next work
 
 - Scheme A execution works for tested short chat; broad quality, raw-token discrepancies and long-context accuracy unresolved.
