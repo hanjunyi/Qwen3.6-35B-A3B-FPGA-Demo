@@ -94,6 +94,10 @@ OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/compare_gdn_dialogs.py
 
 新增 `--start-guard-mode flush`：写 start 后做一次 MMIO 读回作 posted-write 栅栏，替代固定100us空等，仍由生成图轮询完成；支持 `compare_start_guard.py --mode flush`、`compare_gdn_dialogs.py --mode-a/--mode-b`、`verify_gdn_kn.py --include-flush-diagnostics`。同板8步、2prompt×ABBA对话、128-token长上下文、c-full-stage 后端全部 IDs/text/EOS 逐位一致，decode 约0.64→1.33~1.38 TPS（+110%），128-token prefill 0.722→1.691。**默认仍 fixed/100us，flush 只是诊断候选不推广**（无VCS级握手证明、历史stale R1=1事故、单板≤128 token）。长上下文验收由64推到128。详见 **GDN_REMAINING_ALIGNMENT_EVALUATION.md** 第八波；未commit/push。
 
+## GDN对齐第九波（新增未提交）
+
+`--gdn-fast-start` 显式诊断快路径（内部 flush posted-write 栅栏，默认 fixed/100us 不变）；`verify_generate_speed.py --fast-start` 做两臂长生成对照。实测 31 token IDs/EOS/text 逐位一致，decode **0.657→1.401 TPS**（2.133x）、prefill 0.633→1.269、wall 77.84→38.52s，launches/DMA/记账两臂完全相同（`evidence/generate_speed_fast_start_v1`）。192-token 长上下文对照也 PASS（prefill 0.731→1.734）。仍 diagnostic_only、不推广为默认，详见 **GDN_REMAINING_ALIGNMENT_EVALUATION.md** 第九波；未commit/push。
+
 ## MTP预测与开关（新增未提交）
 
 默认MTP开启，每轮最多2个草稿，`--mtp-steps 1..8`可配置；`--no-mtp`完全关闭，普通greedy不加载MTP资产。MTP是实际量化FC＋full-attention/MoE预测层，共享本地embedding/LMhead；草稿必须由主模型校验，不直接输出。

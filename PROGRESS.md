@@ -139,6 +139,13 @@ Updated: 2026-12-07
 - Board evidence: `gdn_guard_flush_ab_v1.json` PASS (8-step exactness, mvm_s 0.0291->0.0045), `gdn_flush_dialogs_abba_v1/SUMMARY.json` PASS (c-k-narrow, 2 prompts x ABBA, exact IDs/text/EOS, decode ~0.64-0.65 -> ~1.33-1.38 TPS), `gdn_flush_long_context128_v1/SUMMARY.json` PASS (128-token context, exact, prefill 0.722->1.691, decode 0.698->1.606), `gdn_flush_stage_ab_v1/SUMMARY.json` PASS (c-full-stage, decode 0.632->1.300). flush matches guard=0 magnitude with an explicit readback fence; paired within-arm variation negligible.
 - Long-context acceptance extended from 64 to 128 tokens. flush/guard50 remain diagnostic_only, not production promoted: no VCS/RTL handshake proof, historical stale R1=1 failure, single board, <=128-token contexts. Remaining hard-limited items unchanged (resident Embedding/R40, no-host-repack resident GDN chain, VCS-grade long-context acceptance). No commit/push.
 
+## GDN alignment wave 9 (2026-12-09, new uncommitted work)
+
+- Recurrence 196 START is the current lowering/hardware floor (multi-head F2W layout mismatch proven; MVM still launches per head), so remaining speed comes from the start handshake. Added explicit `--gdn-fast-start` to `generate.py` (sets flush posted-write fence; default fixed/100us unchanged, explicit mode conflict rejected before device open), plus `verify_generate_speed.py --fast-start` and host contracts.
+- `evidence/generate_speed_fast_start_v1/SUMMARY.json`: long generation 64 tokens, default vs fast, 31 IDs/EOS and text exact, decode 0.657 -> 1.401 TPS (2.133x), prefill 0.633 -> 1.269, wall 77.84 -> 38.52s, mvm_s 46.30 -> 7.18s, launches/DMA/zero_padding/csr_burst identical.
+- Long-context acceptance extended 128 -> 192 tokens: `gdn_flush_long_context192_v1/SUMMARY.json` PASS (exact IDs/text/EOS, prefill 0.731 -> 1.734, decode 0.694 -> 1.597).
+- `--gdn-fast-start` remains diagnostic_only, not production promoted (no VCS/RTL handshake proof, historical stale R1=1 failure, single board, <=192-token contexts). Hard-limited unimplemented items unchanged. Host regression `gdn_align_host_v15/SUMMARY.json` PASS; no commit/push.
+
 ## Explicit limitations / next work
 
 - Scheme A execution works for tested short chat; broad quality, raw-token discrepancies and long-context accuracy unresolved.

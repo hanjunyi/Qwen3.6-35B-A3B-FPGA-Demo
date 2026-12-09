@@ -152,3 +152,29 @@ flush 的量级与 guard=0 诊断一致，但保留了显式 posted-write 读回
 长上下文从64 token 推到128 token（固定 `--context-ids`，AB 对照）；`compare_gdn_dialogs.py` 现支持不同 guard/不同 mode 的 A/B 臂，`verify_gdn_kn.py` 新增可选 `--include-flush-diagnostics`。契约测试覆盖 mode=2、CLI、工具报告字段。主机回归 `evidence/gdn_align_host_v12/SUMMARY.json` PASS。
 
 剩余真正未做的非 AUX 项不变：常驻 Embedding + R40 行址控制 beat、完全无 host 重排的 GDN 常驻执行链（8GiB 窗口/16.89GiB 权重限制），以及 VCS 级位级/更长上下文（>128 token）质量验收。`production_promoted=false` 不变，本波未commit/push。
+
+## 第九波：`--gdn-fast-start` 显式验收路径 + 192-token 长上下文（2026-12-09，未提交）
+
+当前硬件/lowering 下 recurrence 的196 START 已是下限（一次多head F2W 的 layout 不等价已证，多head MVM 也仍逐head发射），因此可提速空间只剩启动握手。本波把第八波已验收的 `flush` 做成一条**显式、易验收**的路径，并把长上下文验收继续外推：
+
+- `tools/generate.py` 新增 `--gdn-fast-start`：内部把启动模式设为 `flush`（posted-write 读回栅栏），**默认仍 fixed/100us 不变**；与显式 `--start-guard-mode` 冲突时开板前报错。`run.json` 的 `optimization.gdn_fast_start`/`start_guard_mode` 记录实际模式。
+- `tools/verify_generate_speed.py --fast-start` 用该开关做 default vs fast 两臂长生成对照；契约测试覆盖新开关与 `effective_mode` 逻辑。
+
+| 证据 | 场景 | 结果 |
+|---|---|---|
+| `evidence/generate_speed_fast_start_v1/SUMMARY.json` | `--fast-start`，两臂各 `--max-new-tokens 64` | PASS：31 token ID/EOS、text 逐位一致；decode **0.657 → 1.401 TPS**（2.133x），prefill 0.633→1.269，wall 77.84→38.52s，`mvm_s` 46.30→7.18s；launches/DMA calls/bytes、zero_padding、csr_burst 两臂完全相同 |
+| `evidence/gdn_flush_long_context192_v1/SUMMARY.json` | **192-token** 固定长上下文 × AB | PASS：IDs/text/EOS 一致；prefill 0.731 → **1.734**（+137%），decode 0.694 → **1.597** |
+
+长上下文验收覆盖从 128 推到 192 token。`--gdn-fast-start` 仍是**诊断快路径、不推广为默认**：没有 VCS/RTL 级完成握手证明，`evidence/mvm_second.json` 的 stale R1=1 事故说明固定等待有硬件时序原因，证据限单板且 ≤192 token；是否改默认由用户实测后决定。
+
+验收命令（用户实测用）：
+```bash
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/generate.py \
+  --no-mtp --backend fpga --gdn-backend c-k-narrow \
+  --moe-backend batch --moe-prefill-groups --expert-slots 86 \
+  --fpga-wait-seconds 120 --gdn-fast-start \
+  --prompt '你好，请用一句话介绍自己。' --max-new-tokens 64 --output runs/my_fast_start
+# 默认对照：去掉 --gdn-fast-start
+```
+
+主机回归 `evidence/gdn_align_host_v15/SUMMARY.json` PASS。剩余真正未做的非 AUX 项不变（常驻 Embedding + R40 行址、完全无 host 重排的 GDN 常驻执行链、VCS 级位级/>192 token 质量验收）。`production_promoted=false` 不变，本波未commit/push。

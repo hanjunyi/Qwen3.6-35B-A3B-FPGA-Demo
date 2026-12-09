@@ -27,6 +27,8 @@ def main():
     parser.add_argument('--slots', type=int, default=86)
     parser.add_argument('--wait-seconds', type=float, default=120)
     parser.add_argument('--modes', nargs='+', choices=MODES, default=list(MODES))
+    parser.add_argument('--fast-start', action='store_true',
+                        help='Use --gdn-fast-start instead of --start-guard-mode flush')
     args = parser.parse_args()
     output = Path(args.output)
     if output.exists():
@@ -38,7 +40,8 @@ def main():
     report = {'created_by': 'hanjunyi',
               'scope': 'generate.py dialog speed + exactness for start-guard modes',
               'default_guard_us': 100, 'diagnostic_only': True,
-              'production_promoted': False, 'status': 'RUNNING', 'arms': []}
+              'production_promoted': False, 'fast_start_flag': args.fast_start,
+              'status': 'RUNNING', 'arms': []}
     try:
         for mode in args.modes:
             run_dir = output / mode
@@ -51,7 +54,8 @@ def main():
                        '--max-new-tokens', str(args.max_new_tokens),
                        '--output', str(run_dir)]
             if mode != 'fixed':
-                command += ['--start-guard-mode', mode]
+                command += (['--gdn-fast-start'] if args.fast_start
+                            else ['--start-guard-mode', mode])
             started = time.perf_counter()
             with (output / f'{mode}.log').open('w') as log:
                 proc = subprocess.run(command, cwd=str(ROOT), env=env,

@@ -52,8 +52,10 @@ class ZeroPaddingContracts(unittest.TestCase):
         for text in ['--gdn-zero-narrow-off', '--start-guard-us', '--start-guard-mode',
                      "report['zero_padding']", "report['gdn_kn']['zero_padding']"]:
             self.assertIn(text, cli)
-        self.assertIn("'start_guard_mode':args.start_guard_mode", cli)
-        self.assertIn("board.set_start_guard_mode(args.start_guard_mode)", cli)
+        self.assertIn("'start_guard_mode':effective_mode", cli)
+        self.assertIn("'gdn_fast_start':args.gdn_fast_start", cli)
+        self.assertIn("board.set_start_guard_mode(effective_mode)", cli)
+        self.assertIn("effective_mode='flush' if args.gdn_fast_start else args.start_guard_mode", cli)
         guard = (ROOT / 'tools/compare_start_guard.py').read_text()
         self.assertIn("choices=['fixed','adaptive','flush']", guard)
         self.assertIn("board.set_start_guard_mode('fixed')", guard)
@@ -111,7 +113,8 @@ class ZeroPaddingContracts(unittest.TestCase):
         self.assertNotIn('LOCK_PATH', dialogs)
         speed = (ROOT / 'tools/verify_generate_speed.py').read_text()
         self.assertIn('Created by hanjunyi', speed[:120])
-        for text in ["choices=MODES", "'--start-guard-mode', mode", 'decode_ratio',
+        for text in ["choices=MODES", "'--start-guard-mode', mode", '--gdn-fast-start',
+                     '--fast-start', 'decode_ratio',
                      'diagnostic_only', 'hardware_unavailable']:
             self.assertIn(text, speed)
         self.assertNotIn('kill(', speed)

@@ -50,12 +50,17 @@ def main():
     p.add_argument('--start-guard-us',type=int,default=100,
                    help='Diagnostic start handshake guard in us; default100 is the validated setting')
     p.add_argument('--start-guard-mode',choices=['fixed','adaptive','flush'],default='fixed',
-                   help='Diagnostic: fixed100us guard (validated default) or adaptive done-bit fence')
+                   help='Diagnostic: fixed100us guard (validated default) or alternative start fence')
+    p.add_argument('--gdn-fast-start',action='store_true',
+                   help='Diagnostic fast GDN start: flush posted-write fence instead of fixed100us wait; default unchanged')
     p.add_argument('--debug-clear',action='store_true',help='Clear all outputs before execution (diagnostic only)')
     p.add_argument('--output',required=True)
     args=p.parse_args()
     if not 1<=args.mtp_steps<=8:raise ValueError('--mtp-steps must be1..8')
     if not 0<=args.start_guard_us<=1000:raise ValueError('--start-guard-us must be0..1000')
+    if args.gdn_fast_start and args.start_guard_mode!='fixed':
+        raise ValueError('--gdn-fast-start cannot be combined with an explicit --start-guard-mode')
+    effective_mode='flush' if args.gdn_fast_start else args.start_guard_mode
     if args.gdn_kn_expand_burst and args.gdn_backend not in ('c-k-narrow','c-k-multihead'):
         raise ValueError('--gdn-kn-expand-burst requires a K-narrow GDN backend')
     if args.gdn_backend in ('c-k-narrow','c-k-multihead'):
@@ -146,8 +151,11 @@ def main():
             board=FPGA(native_io=not args.python_io,debug_clear=args.debug_clear,wait_seconds=args.fpga_wait_seconds)
             board.set_zero_narrow(not args.gdn_zero_narrow_off)
             board.set_start_guard_us(args.start_guard_us)
-            board.set_start_guard_mode(args.start_guard_mode)
-            if args.start_guard_mode=='adaptive':
+            board.set_start_guard_mode(effective_mode)
+            if args.gdn_fast_start:
+                print('DIAGNOSTIC GDN FAST START: flush posted-write fence; '
+                      'default fixed100us unchanged, not production promoted',flush=True)
+            if effective_mode=='adaptive':
                 print('DIAGNOSTIC: adaptive done-bit start fence (default is fixed100us)',flush=True)
             if args.start_guard_us!=100:
                 print(f'DIAGNOSTIC: start guard {args.start_guard_us}us (validated default100us)',flush=True)
@@ -163,7 +171,8 @@ def main():
                                     'hardware_argmax':not args.python_io and not args.full_logits,
                                     'fused_experts':args.fused_experts,'moe_backend':args.moe_backend,
                                     'start_guard_us':args.start_guard_us,
-                                    'start_guard_mode':args.start_guard_mode,
+                                    'start_guard_mode':effective_mode,
+                                    'gdn_fast_start':args.gdn_fast_start,
                                     'zero_narrow':not args.gdn_zero_narrow_off,
                                     'control_device':board.control_device}
             print(f'HBM CACHE: {args.expert_slots}/{provider.max_slots} slots/layer, policy={args.cache_policy}, shared experts resident',flush=True)

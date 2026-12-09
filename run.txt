@@ -57,6 +57,11 @@ flush启动栅栏候选：--start-guard-mode flush（写start后MMIO读回替代
 同板8步/2prompt×ABBA/128token长上下文/c-full-stage全PASS，IDs/text/EOS逐位一致，decode约0.64→1.33~1.38TPS、128token prefill0.722→1.691；默认fixed/100us不变、diagnostic_only、未推广。
 长上下文验收64→128token；剩余硬限制项不变（常驻Embedding/R40、无host重排常驻GDN链、VCS级>128token验收）；未commit/push。
 
+GDN对齐第九波（新增未提交）：
+--gdn-fast-start显式快路径（flush栅栏，默认fixed/100us不变）：OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/generate.py --no-mtp --backend fpga --gdn-backend c-k-narrow --moe-backend batch --moe-prefill-groups --expert-slots 86 --fpga-wait-seconds 120 --gdn-fast-start --prompt '你好，请用一句话介绍自己。' --max-new-tokens 64 --output runs/my_fast_start
+去掉--gdn-fast-start即默认对照；verify_generate_speed.py --fast-start可自动两臂比对。
+实测decode0.657→1.401TPS(2.133x)、prefill0.633→1.269，31ID/EOS/text一致，launches/DMA相同；192token长上下文PASS；diagnostic_only不推广；未commit/push。
+
 GDN阶段合批（用户已提交，完整C的NPU路径，不是A）：
 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/generate.py --no-mtp --backend fpga --gdn-backend c-full-stage --moe-backend batch --moe-prefill-groups --expert-slots 86 --fpga-wait-seconds 120 --prompt '你好，请用一句话介绍自己。' --max-new-tokens 32 --output runs/my_gdn_stage
 同条件原C对照改--gdn-backend c-full；decode0.422→0.592TPS，31ID一致，仍慢于A。
