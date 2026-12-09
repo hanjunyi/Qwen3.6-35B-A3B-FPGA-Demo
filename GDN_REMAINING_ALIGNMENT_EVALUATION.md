@@ -96,4 +96,36 @@ OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/verify_gdn_kn.py --out
 
 ### 仍未做（非 AUX，受地址空间/lowering/验收条件限制）
 
-常驻 Embedding + R40 行址控制 beat、完全无 host 重排的 GDN 常驻执行链、图级 `in_proj_a/b` 读面收窄（当前只做到 host DMA 端口等价）、工程5级 VCS/ABBA 位级与长上下文质量验收（工具与配对顺序已备，需设备恢复后多prompt实跑）。`production_promoted=false` 与全部默认设置不变；本波未commit/push。
+常驻 Embedding + R40 行址控制 beat、完全无 host 重排的 GDN 常驻执行链、工程5级 VCS 位级与长上下文质量验收（ABBA 配对工具已备）。图级 `in_proj_a/b` 读面收窄经第六波核实为**天然对齐**，不再是缺口。`production_promoted=false` 与全部默认设置不变；本波未commit/push。
+
+## 第六波：板级验证补齐与 N32 天然对齐结论（2026-12-09，未提交）
+
+`/dev/xdma0_user` 恢复后补跑第五波欠的板级验证，全部 PASS：
+
+- `evidence/gdn_narrow_read_ab_v3.json`：窄读 A/B 8步 hidden/state逐位、launches相同，`narrow_read_skips=576`（3处×24×8步），每步 DMA calls 降约200–268、bytes 降约3–6MB，`cold_inits=2`、`witness_failures=0`。
+- `evidence/gdn_align_exact_v2.json`：`c-full-stage` vs `c-k-narrow` 8步逐位 PASS。
+- `evidence/gdn_dialogs_ab_v1/SUMMARY.json`：2个prompt × AB 顺序的真实对话，IDs/text/EOS 全exact，decode A 0.633/0.615 → B 0.649/0.640 TPS（+2.6%/+4.1%），prefill 0.615/0.599 → 0.632/0.622。
+- `evidence/gdn_align_full_board_v1/SUMMARY.json`：`verify_gdn_kn.py` 全套（build+host单测+board_exact+board_burst_ab+board_zero_padding_ab+dialog_alignment）全部 PASS。
+
+### 关键核实：工程5 A/B N32 在图级本来就是窄的
+
+工程5用冻结描述符把 `in_proj_a/b` 的 R7 从512改32（正式 +0.44%）。核对本机生成头：
+
+- `generated/qwen36_gdn_projection.h` 的 a/b 两步（`mvm_f16xi4_step_3/4`）均为 `CSB_Write(device, 7, ((ch < 0) ? 32 : 32));`，即 `CHout=32`；`generated/qwen36_linear_2048_32.h` 同样为32。dlavm lowering 按 `CHout=Ceil_Padding(Width_out, Tout)` 从 `chout=32` 直接生成窄读面，**不需要也不能做 R7 补丁**。
+- 另一半"冷步 p2–31 正零、暖步 p0/p1 写完整32B beat"已由第四/五波的 `ZeroWindow` + `q36_active_ports(32)=2` 等价实现（32通道只写2个端口，其余复用会话级正零）。
+
+因此 **A/B N32 的两个要素在本项目都已对齐**（一个是 lowering 天然结果，一个是 host DMA 等价），之前把"图级读面收窄"列为未做是过度保守；`tests/test_gdn_zero_padding.py::test_engineering5_ab_n32_channel_width_is_native` 把该结论固定为防回归契约。剩余真正未做的非 AUX 项收敛为：常驻 Embedding + R40 行址、完全无 host 重排的 GDN 常驻执行链、VCS 级位级/长上下文质量验收。前两项仍受 8GiB 窗口/16.89GiB 权重限制，`production_promoted=false` 不变，本波未commit/push。
+
+## 第七波：guard=50 的对话级独立验收（2026-12-09，未提交）
+
+扩展 `tools/compare_gdn_dialogs.py`：`--same-backend` 让 A/B 两臂用同一GDN后端，`--guard-a/--guard-b` 做纯guard对照（主CLI默认100us不变），`--context-ids` 提供固定长上下文对话；报告标记 `diagnostic_only`/`production_promoted=false` 并记录每臂 `applied_guard_us`。`verify_gdn_kn.py` 增加可选 `--include-guard-diagnostics` 步骤，`tests/test_gdn_zero_padding.py` 覆盖新契约。
+
+| 证据 | 场景 | 结果 |
+|---|---|---|
+| `evidence/gdn_guard50_dialogs_abba_v2/SUMMARY.json` | c-k-narrow，2 prompts × ABBA，guard 100(A)/50(B) | 全PASS：IDs/text/EOS 逐位一致；decode 0.650/0.640 → 0.903/0.889 TPS（约+39%），prefill 0.632/0.620 → 0.872/0.850（约+38%）；配对内波动 <0.005 TPS |
+| `evidence/gdn_guard50_long_context_v1/SUMMARY.json` | c-k-narrow，64-token 固定长上下文 × AB | PASS：IDs/text/EOS 一致；prefill 0.698 → 1.012（+45%），decode 0.683 → 0.983（+44%） |
+| `evidence/gdn_guard50_stage_abba_v1/SUMMARY.json` | c-full-stage，1 prompt × ABBA | PASS：IDs/text/EOS 一致；prefill 0.616 → 0.834（+35%），decode 0.632 → 0.874（+38%）；配对内波动 <0.001 TPS |
+
+**结论**：guard 100→50 在两个设备GDN后端、多个prompt、ABBA配对顺序、64-token长上下文下，均保持生成 token 逐位一致，且 +35~45% 的速度收益可重复、远大于同轮配对波动。这是把"100us guard 差距"从单点诊断推进到**对话级配对验收**的材料；但**默认仍是 fixed/100us、不推广**：历史 `evidence/mvm_second.json` 的 stale R1=1 事故说明该保护有硬件时序原因，现有证据不包含 VCS/RTL 级完成握手证明、多板/极端条件或更长上下文（>64 token）的系统性验证。若要改默认应由用户独立验收决定。
+
+至此，除AUX外**可移植且不改硬件时序/地址空间**的对齐项已闭环；剩余真正未做仍为：常驻 Embedding + R40 行址控制 beat、完全无 host 重排的 GDN 常驻执行链（均受 8GiB 窗口 vs 16.89GiB 权重限制），以及 VCS 级位级/更长上下文质量验收。`production_promoted=false` 不变，本波未commit/push。

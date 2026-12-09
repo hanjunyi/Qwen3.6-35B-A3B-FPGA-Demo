@@ -121,6 +121,18 @@ Updated: 2026-12-07
 - Environment change (not a code defect): driver reload removed `/dev/xdma0_user` and exposed `/dev/xdma0_control`/`xdma0_bypass*`. A trial substitution of `xdma0_control` gave `FPGA completion timeout at R1`; the candidate was withdrawn and `runtime/fpga.py` now fails clearly when the validated user node is absent, with no system-node/driver/bitstream changes. Evidence `gdn_dialogs_device_missing_v2/SUMMARY.json`, `gdn_align_board_unavailable_v1/SUMMARY.json`.
 - Consequence: wave-5 narrow reads and dialog tool have host-level validation only; board A/B and speed numbers are pending until `/dev/xdma0_user` returns. Default numpy/MTP/100us guard/`c-k-narrow` research-only status unchanged; no commit/push.
 
+## GDN alignment wave 6 (2026-12-09, new uncommitted work)
+
+- `/dev/xdma0_user` returned; all wave-5 board validation debt cleared: `gdn_narrow_read_ab_v3.json` PASS (narrow_read_skips=576, ~200-268 fewer DMA calls/step), `gdn_align_exact_v2.json` PASS, `gdn_dialogs_ab_v1/SUMMARY.json` PASS (2 prompts x AB, IDs/text/EOS exact, decode A 0.633/0.615 -> B 0.649/0.640 TPS), `gdn_align_full_board_v1/SUMMARY.json` PASS (full verify_gdn_kn.py incl. dialog_alignment), `gdn_dialogs_abba_v1/SUMMARY.json` PASS (ABBA paired, 4 dialogs identical, decode ~0.632-0.650 TPS).
+- Verified engineering5 A/B N32 is natively aligned: generated `qwen36_gdn_projection.h` a/b steps and `qwen36_linear_2048_32.h` carry `CSB_Write(device, 7, 32)` (CHout=32), because dlavm lowering derives CHout from chout=32; no R7 descriptor patch applies. The other half (cold p2-31 positive zero, warm p0/p1 full 32B beat) is already covered by wave-4/5 ZeroWindow + `q36_active_ports(32)=2`. Fixed as regression contract in `tests/test_gdn_zero_padding.py::test_engineering5_ab_n32_channel_width_is_native`.
+- Remaining genuinely unimplemented non-AUX items narrowed to: resident Embedding + R40 row binding, fully no-host-repack resident GDN chain (both blocked by 8GiB window vs 16.89GiB weights), and VCS-grade bit-exact/long-context quality acceptance. ABBA paired dialog tooling is now available. Default numpy/MTP/100us guard/`c-k-narrow` research-only unchanged; no commit/push.
+
+## GDN alignment wave 7 (2026-12-09, new uncommitted work)
+
+- Extended `tools/compare_gdn_dialogs.py` with `--same-backend`, `--guard-a/--guard-b`, `--context-ids`; report now marks `diagnostic_only`/`production_promoted=false` and records `applied_guard_us`. `verify_gdn_kn.py` gained optional `--include-guard-diagnostics`; host contracts updated.
+- Dialog-level independent validation of guard 100 -> 50 us (default NEVER changed): `gdn_guard50_dialogs_abba_v2/SUMMARY.json` (c-k-narrow, 2 prompts x ABBA, IDs/text/EOS exact, decode ~0.64-0.65 -> ~0.89-0.90 TPS, +39%), `gdn_guard50_long_context_v1/SUMMARY.json` (64-token context, exact, prefill 0.698 -> 1.012, decode 0.683 -> 0.983), `gdn_guard50_stage_abba_v1/SUMMARY.json` (c-full-stage ABBA, exact, decode 0.632 -> 0.874). Paired within-arm variation is negligible vs the gain.
+- guard reduction remains diagnostic only: historical stale R1=1 failure, no VCS/RTL completion-handshake proof, no multi-board or >64-token systematic validation. Portable non-AUX alignment items are now closed; remaining hard-limited items are resident Embedding/R40, no-host-repack resident GDN chain, and VCS-grade long-context acceptance. No commit/push.
+
 ## Explicit limitations / next work
 
 - Scheme A execution works for tested short chat; broad quality, raw-token discrepancies and long-context accuracy unresolved.

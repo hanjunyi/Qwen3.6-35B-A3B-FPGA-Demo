@@ -30,42 +30,73 @@ def main():
     parser.add_argument('--slots', type=int, default=86)
     parser.add_argument('--wait-seconds', type=float, default=20)
     parser.add_argument('--guard', type=int, default=None,
-                        help='Optional diagnostic start guard in us; default keeps100us')
+                        help='Optional diagnostic start guard in us for both arms; default keeps100us')
+    parser.add_argument('--guard-a', type=int, default=None, help='Diagnostic guard for arm A only')
+    parser.add_argument('--guard-b', type=int, default=None, help='Diagnostic guard for arm B only')
+    parser.add_argument('--same-backend', choices=['c-full-stage', 'c-k-narrow', 'numpy'],
+                        default=None, help='Use the same GDN backend for both arms (pure guard A/B)')
+    parser.add_argument('--context-ids', default=None,
+                        help='Comma-separated token IDs for one fixed long-context dialog case')
     args = parser.parse_args()
     output = Path(args.output)
     if output.exists():
         raise FileExistsError(output)
     if not 1 <= args.max_new_tokens <= 256 or not args.prompts:
         raise ValueError('Invalid prompt/token limits')
-    if args.guard is not None and not 0 <= args.guard <= 1000:
-        raise ValueError('guard must be0..1000us')
+    guards = {'A': args.guard_a if args.guard_a is not None else args.guard,
+              'B': args.guard_b if args.guard_b is not None else args.guard}
+    for value in guards.values():
+        if value is not None and not 0 <= value <= 1000:
+            raise ValueError('guard must be0..1000us')
+    arms = dict(ARMS)
+    if args.same_backend:
+        arms = {'A': args.same_backend, 'B': args.same_backend}
+    if args.context_ids:
+        context = [int(x) for x in args.context_ids.split(',')]
+        if not 1 <= len(context) <= 2048:
+            raise ValueError('context length outside capacity')
+        cases = [{'index': 0, 'prompt': None, 'context_ids': args.context_ids,
+                  'context_tokens': len(context)}]
+    else:
+        cases = [{'index': i, 'prompt': prompt, 'context_ids': None, 'context_tokens': None}
+                 for i, prompt in enumerate(args.prompts)]
     output.mkdir(parents=True)
     env = dict(os.environ, OPENBLAS_NUM_THREADS='1', OMP_NUM_THREADS='1')
     report = {'created_by': 'hanjunyi',
               'scope': 'multi-prompt dialog ID/text/EOS exactness and prefill/decode speed',
-              'order': args.order, 'arms': ARMS, 'guard_us': args.guard,
+              'order': args.order, 'arms': arms, 'guard_us': args.guard,
+              'guard_by_arm': guards, 'same_backend': args.same_backend,
+              'diagnostic_only': any(v not in (None, 100) for v in guards.values()),
+              'production_promoted': False,
               'status': 'RUNNING', 'prompts': []}
     try:
-        for index, prompt in enumerate(args.prompts):
-            entry = {'index': index, 'prompt': prompt, 'runs': [], 'ids_exact': False,
+        for case in cases:
+            index, prompt = case['index'], case['prompt']
+            entry = {'index': index, 'prompt': prompt, 'context_tokens': case['context_tokens'],
+                     'runs': [], 'ids_exact': False,
                      'text_exact': False, 'eos_equal': False, 'pass': False}
             for repetition, arm in enumerate(args.order):
                 run_dir = output / f'p{index}_{arm}_{repetition}'
                 command = [sys.executable, '-I', str(ROOT / 'tools/generate.py'),
-                           '--no-mtp', '--backend', 'fpga', '--gdn-backend', ARMS[arm],
+                           '--no-mtp', '--backend', 'fpga', '--gdn-backend', arms[arm],
                            '--moe-backend', 'batch', '--moe-prefill-groups',
                            '--expert-slots', str(args.slots),
                            '--fpga-wait-seconds', str(args.wait_seconds),
-                           '--prompt', prompt, '--max-new-tokens', str(args.max_new_tokens),
+                           '--max-new-tokens', str(args.max_new_tokens),
                            '--output', str(run_dir)]
-                if args.guard is not None:
-                    command += ['--start-guard-us', str(args.guard)]
+                if case['context_ids']:
+                    command += ['--ids', case['context_ids']]
+                else:
+                    command += ['--prompt', prompt]
+                if guards[arm] is not None:
+                    command += ['--start-guard-us', str(guards[arm])]
                 started = time.perf_counter()
                 with (output / f'p{index}_{arm}_{repetition}.log').open('w') as log:
                     proc = subprocess.run(command, cwd=str(ROOT), env=env,
                                           stdout=log, stderr=subprocess.STDOUT)
                 log_text = (output / f'p{index}_{arm}_{repetition}.log').read_text(errors='replace')
-                record = {'arm': arm, 'backend': ARMS[arm], 'exitcode': proc.returncode,
+                record = {'arm': arm, 'backend': arms[arm], 'guard_us': guards[arm],
+                          'exitcode': proc.returncode,
                           'seconds': time.perf_counter() - started}
                 if proc.returncode == 0:
                     data = json.loads((run_dir / 'run.json').read_text())
@@ -76,7 +107,8 @@ def main():
                                   wall_s=data.get('wall_s'),
                                   board_stats=data.get('board_stats'),
                                   zero_padding=data.get('zero_padding'),
-                                  control_device=data.get('optimization', {}).get('control_device'))
+                                  control_device=data.get('optimization', {}).get('control_device'),
+                                  applied_guard_us=data.get('optimization', {}).get('start_guard_us'))
                 entry['runs'].append(record)
                 print(json.dumps({k: record.get(k) for k in
                                   ('arm', 'exitcode', 'status', 'prefill_tps', 'decode_tps')},

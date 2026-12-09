@@ -41,6 +41,17 @@ GDN对齐第五波（新增未提交）：
 驱动重载后/dev/xdma0_user消失、control节点CSR语义不等价（R1 timeout），已撤回候选并明确报错；板级A/B与速度待user节点恢复，不改系统配置/bitstream。
 主机回归evidence/gdn_align_host_v8/SUMMARY.json PASS；详情GDN_REMAINING_ALIGNMENT_EVALUATION.md第五波；不commit/push。
 
+GDN对齐第六波（新增未提交）：
+板级验证补齐：窄读A/B、8步exactness、2prompt×AB对话、verify_gdn_kn.py全套、ABBA配对全PASS；证据gdn_align_full_board_v1/SUMMARY.json、gdn_dialogs_abba_v1/SUMMARY.json。
+核实工程5 A/B N32的R7 512→32在本项目图级天然为32（生成头CSB_Write(device,7,32)），冷padding+p0/p1窄写已由第四/五波等价实现；防回归契约tests/test_gdn_zero_padding.py。
+剩余非AUX未做：常驻Embedding/R40行址、无host重排常驻GDN链（8GiB窗口限制）、VCS级位级/长上下文验收；未commit/push。
+
+GDN对齐第七波（新增未提交）：
+guard对话级验收：OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/compare_gdn_dialogs.py --same-backend c-k-narrow --guard-a 100 --guard-b 50 --order ABBA --max-new-tokens 8 --output evidence/my_guard_abba
+长上下文加--context-ids <逗号分隔token>；verify_gdn_kn.py可加--include-guard-diagnostics。
+100→50us在2后端/多prompt/ABBA/64token长上下文下IDs/text/EOS逐位一致、速度+35~45%；默认fixed/100us不变、diagnostic_only、未推广。
+可移植非AUX对齐项闭环，剩余受8GiB窗口限制：常驻Embedding/R40、无host重排常驻GDN链、VCS级长上下文验收；未commit/push。
+
 GDN阶段合批（用户已提交，完整C的NPU路径，不是A）：
 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/generate.py --no-mtp --backend fpga --gdn-backend c-full-stage --moe-backend batch --moe-prefill-groups --expert-slots 86 --fpga-wait-seconds 120 --prompt '你好，请用一句话介绍自己。' --max-new-tokens 32 --output runs/my_gdn_stage
 同条件原C对照改--gdn-backend c-full；decode0.422→0.592TPS，31ID一致，仍慢于A。

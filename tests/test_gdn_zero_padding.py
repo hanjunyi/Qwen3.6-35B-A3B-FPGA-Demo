@@ -101,10 +101,32 @@ class ZeroPaddingContracts(unittest.TestCase):
         self.assertIn('Created by hanjunyi', dialogs[:120])
         for text in ["choices=['AB', 'BA', 'ABBA']", "'--no-mtp', '--backend', 'fpga'",
                      'generated_ids', 'decode_ratio', 'hardware_unavailable',
-                     'No further board jobs; no retries or kills']:
+                     'No further board jobs; no retries or kills',
+                     '--guard-a', '--guard-b', '--same-backend', '--context-ids',
+                     "'diagnostic_only'", "'production_promoted': False"]:
             self.assertIn(text, dialogs)
         self.assertNotIn('kill(', dialogs)
         self.assertNotIn('LOCK_PATH', dialogs)
+
+
+    def test_engineering5_ab_n32_channel_width_is_native(self):
+        # Engineering5 A/B N32 patches in_proj_a/b R7 from 512 to32 on frozen
+        # AUX descriptors. dlavm lowering derives CHout from chout=32 directly,
+        # so the generated graphs already carry the narrow width; no patch exists.
+        projection = (ROOT / 'generated/qwen36_gdn_projection.h').read_text()
+        steps = projection.split('static void mvm_f16xi4_step_')
+        self.assertEqual(len(steps) - 1, 4)
+        self.assertIn('CSB_Write(device, 7, ((ch < 0) ? 32 : 32));', steps[3])
+        self.assertIn('CSB_Write(device, 7, ((ch < 0) ? 32 : 32));', steps[4])
+        linear = (ROOT / 'generated/qwen36_linear_2048_32.h').read_text()
+        self.assertIn('CSB_Write(device, 7, ((ch < 0) ? 32 : 32));', linear)
+        # The other half of N32: 32 channels use only ports0/1, rest cold-zero.
+        lib = C.CDLL(str(ROOT / 'build/fpga_hal.so'))
+        lib.q36_active_ports_probe.argtypes = [C.c_int]
+        lib.q36_active_ports_probe.restype = C.c_int
+        self.assertEqual(lib.q36_active_ports_probe(32), 2)
+        native = (ROOT / 'runtime/native_io.inc').read_text()
+        self.assertIn('q36_ensure_zero_padding', native)
 
 
 if __name__ == '__main__':

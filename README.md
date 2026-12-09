@@ -80,6 +80,16 @@ OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/compare_gdn_dialogs.py
 ```
 详见 **GDN_REMAINING_ALIGNMENT_EVALUATION.md** 第五波。本波未commit/push。
 
+## GDN对齐第六波（新增未提交）
+
+`/dev/xdma0_user` 恢复后补跑第五波欠的板级验证：窄读A/B、8步exactness、2prompt×AB真实对话、全套`verify_gdn_kn.py`、ABBA配对对话，全部PASS（IDs/text/EOS逐位一致，decode约0.632–0.650TPS）。
+
+**核实结论**：工程5 A/B N32 的 R7 `512→32` 在图级本来就是窄的——生成头 a/b 与 `qwen36_linear_2048_32.h` 均为 `CSB_Write(device, 7, 32)`；另一半冷padding+p0/p1窄写已由第四/五波等价实现，故该项不再是缺口，已加防回归契约。剩余真正未做的非AUX项收敛为常驻Embedding/R40行址、无host重排的常驻GDN链（均受8GiB窗口/16.89GiB权重限制）及VCS级位级/长上下文验收。详见 **GDN_REMAINING_ALIGNMENT_EVALUATION.md** 第六波；未commit/push。
+
+## GDN对齐第七波（新增未提交）
+
+`tools/compare_gdn_dialogs.py` 新增 `--same-backend`/`--guard-a`/`--guard-b`/`--context-ids`，可做纯guard对话级配对与长上下文；`verify_gdn_kn.py` 加可选 `--include-guard-diagnostics`。guard 100→50 的独立验收：c-k-narrow 2prompt×ABBA、64-token长上下文、c-full-stage ABBA 全部 IDs/text/EOS 逐位一致，速度 +35~45% 且配对内波动极小（`gdn_guard50_dialogs_abba_v2`、`gdn_guard50_long_context_v1`、`gdn_guard50_stage_abba_v1`）。默认仍**fixed/100us 不推广**（历史 stale R1=1 事故、无VCS级握手证明），报告标 `diagnostic_only`。除AUX外可移植且不动硬件时序/地址空间的对齐项已闭环，详见 **GDN_REMAINING_ALIGNMENT_EVALUATION.md** 第七波；未commit/push。
+
 ## MTP预测与开关（新增未提交）
 
 默认MTP开启，每轮最多2个草稿，`--mtp-steps 1..8`可配置；`--no-mtp`完全关闭，普通greedy不加载MTP资产。MTP是实际量化FC＋full-attention/MoE预测层，共享本地embedding/LMhead；草稿必须由主模型校验，不直接输出。
