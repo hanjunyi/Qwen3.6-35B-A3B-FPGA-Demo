@@ -114,6 +114,8 @@ OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/verify_gdn_kn.py --out
 
 部署需保留`generated_gdn_kn/`、`runtime/gdn_kn.py`、`runtime/gdn_kn_io.inc`、`tests/test_gdn_kn_pack.py`、`tools/compare_gdn_kn_burst.py`和新工具/测试；`tools/build.py`本地重建HAL，无Compiler、工程5、远端服务器或旧工程依赖。新增文件头均注明Created by hanjunyi；本轮不commit/push、不重烧bitstream、不修改系统配置或远端任何代码。
 
-剩余未完成：本轮CSR burst/控制模板的板级A/B与长生成复验（当前无xdma设备）、工程5的整网联合零模型DMA、固定T64 chunk-prefill Neumann、完全无host重排的GDN常驻执行链、以及基于更大prompt集合的性能/质量验收。当前`c-k-narrow`仅是可验证的架构对齐步骤。
+剩余未完成：工程5的整网联合零模型DMA、固定T64 chunk-prefill Neumann、完全无host重排的GDN常驻执行链、以及基于更大prompt集合的性能/质量验收。当前`c-k-narrow`仅是可验证的架构对齐步骤。
+
+后续评估见 **GDN_REMAINING_ALIGNMENT_EVALUATION.md**：因当前模型是MoE且8GiB窗口装不下16.89GiB权重，工程5的AUX/联合冷载/零模型DMA/R139/常驻Embedding/T64 AUX prefill链明确不做；已补上会话级zero padding+窄端口、100us guard诊断与同板A/B，并完成了本文件上一节CSR burst/控制模板的板级A/B与长生成复验。
 
 多head prediction/query的一次32head F2W试验已做同板隔离：START确实从268降到206，但hidden/state不等；纯F2W字节对拍显示一次32head F2W与32次单head F2W有1,010,500字节差异，第一处差异在offset1024（等于WT_HEAD_STRIDE）。该硬件路径未通过，不作为可用后端；详见 **GDN_KM_FAILURE_LOG.md**。`--gdn-backend c-k-multihead`仅为失败实验入口，不能用于验收。

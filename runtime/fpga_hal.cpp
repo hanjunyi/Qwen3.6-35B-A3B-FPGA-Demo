@@ -22,6 +22,32 @@ using HANDLE = Handle*;
 static thread_local std::string error;
 static thread_local HANDLE q36_active_device = nullptr;
 static bool q36_csb_burst_enabled = true;
+// Diagnostic only: default keeps the validated 100us start handshake guard.
+static uint64_t q36_start_guard_us = 100;
+static int q36_start_guard_mode = 0; // 0 fixed (validated default), 1 adaptive done-bit fence
+extern "C" int q36_set_start_guard_us(uint64_t us) {
+    if (us > 1000) { error = "Invalid start guard"; return -1; }
+    q36_start_guard_us = us;
+    return 0;
+}
+extern "C" int q36_set_start_guard_mode(int mode) {
+    if (mode < 0 || mode > 1) { error = "Invalid start guard mode"; return -1; }
+    q36_start_guard_mode = mode;
+    return 0;
+}
+static void q36_wait_done_clear(HANDLE& h, uint32_t done_reg) {
+    // Adaptive completion fence: after posting start, wait for the clock-domain
+    // handshake to retire the previous done bit. The generated graph then polls
+    // done back to1. This replaces the conservative fixed host busy-wait with
+    // the actual hardware transition; a 10ms bound detects a wedged handshake.
+    const auto begin = std::chrono::steady_clock::now();
+    std::atomic_thread_fence(std::memory_order_seq_cst);
+    while (h->regs[done_reg] != 0) {
+        std::atomic_thread_fence(std::memory_order_seq_cst);
+        if (std::chrono::steady_clock::now() - begin > std::chrono::milliseconds(10))
+            throw std::runtime_error("start guard done bit did not clear");
+    }
+}
 static uint64_t q36_burst_calls = 0, q36_burst_expanded_calls = 0;
 extern "C" void q36_csr_stats(uint64_t* counts) {
     if (!counts) return;
@@ -49,13 +75,16 @@ static void CSB_Write(HANDLE& h, uint32_t reg, uint32_t value) {
     h->regs[reg] = value;
     std::atomic_thread_fence(std::memory_order_seq_cst);
     if (reg == 34 || reg == 145) {
-        // Flush the posted MMIO write and allow the clock-domain start handshake
-        // to retire the previous done bit. Otherwise the first read can see stale
-        // R1=1 and the caller reads HBM while the new operation is still running.
+        // Flush the posted MMIO write; fixed mode also waits for the clock-domain
+        // start handshake to retire the previous done bit. Adaptive mode already
+        // waited for the clear before posting the start.
         (void)h->regs[reg];
-        const auto guard = std::chrono::steady_clock::now();
-        while (std::chrono::steady_clock::now() - guard < std::chrono::microseconds(100))
-            std::atomic_signal_fence(std::memory_order_seq_cst);
+        if (q36_start_guard_mode == 1) q36_wait_done_clear(h, reg == 34 ? 1 : 129);
+        if (q36_start_guard_mode == 0) {
+            const auto guard = std::chrono::steady_clock::now();
+            while (std::chrono::steady_clock::now() - guard < std::chrono::microseconds(q36_start_guard_us))
+                std::atomic_signal_fence(std::memory_order_seq_cst);
+        }
     }
 }
 static uint32_t CSB_Read(HANDLE& h, uint32_t reg) {
@@ -94,12 +123,14 @@ extern "C" void CSB_Write_Burst_16(uint32_t base,
     std::atomic_thread_fence(std::memory_order_seq_cst);
     for (uint32_t i = 0; i < 16; ++i) h->regs[base + i] = words[i];
     std::atomic_thread_fence(std::memory_order_seq_cst);
-    // Flush the posted MMIO write and allow the clock-domain start handshake to
-    // retire the previous done bit; same 100us guard as CSB_Write.
+    // Flush the posted MMIO write; fixed mode keeps the same guard as CSB_Write.
     (void)h->regs[145];
-    const auto guard = std::chrono::steady_clock::now();
-    while (std::chrono::steady_clock::now() - guard < std::chrono::microseconds(100))
-        std::atomic_signal_fence(std::memory_order_seq_cst);
+    if (q36_start_guard_mode == 1) q36_wait_done_clear(h, 129);
+    if (q36_start_guard_mode == 0) {
+        const auto guard = std::chrono::steady_clock::now();
+        while (std::chrono::steady_clock::now() - guard < std::chrono::microseconds(q36_start_guard_us))
+            std::atomic_signal_fence(std::memory_order_seq_cst);
+    }
 }
 static int DDR_Write_bin(HANDLE&, const char*, uint64_t, uint64_t) {
     throw std::runtime_error("Use runtime packed-weight DMA loader, not generated file loader");

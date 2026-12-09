@@ -45,10 +45,17 @@ def main():
     p.add_argument('--gdn-kn-witness',action='store_true',help='Enable warm K-padding readback audit for c-k-narrow')
     p.add_argument('--gdn-kn-expand-burst',action='store_true',
                    help='Diagnostic: expand coalesced F2W CSR burst into 16x CSB_Write; K-narrow only')
+    p.add_argument('--gdn-zero-narrow-off',action='store_true',
+                   help='Diagnostic: disable session zero padding and narrow feature port transfers')
+    p.add_argument('--start-guard-us',type=int,default=100,
+                   help='Diagnostic start handshake guard in us; default100 is the validated setting')
+    p.add_argument('--start-guard-mode',choices=['fixed','adaptive'],default='fixed',
+                   help='Diagnostic: fixed100us guard (validated default) or adaptive done-bit fence')
     p.add_argument('--debug-clear',action='store_true',help='Clear all outputs before execution (diagnostic only)')
     p.add_argument('--output',required=True)
     args=p.parse_args()
     if not 1<=args.mtp_steps<=8:raise ValueError('--mtp-steps must be1..8')
+    if not 0<=args.start_guard_us<=1000:raise ValueError('--start-guard-us must be0..1000')
     if args.gdn_kn_expand_burst and args.gdn_backend not in ('c-k-narrow','c-k-multihead'):
         raise ValueError('--gdn-kn-expand-burst requires a K-narrow GDN backend')
     if args.gdn_backend in ('c-k-narrow','c-k-multihead'):
@@ -137,6 +144,15 @@ def main():
         setup=time.perf_counter()
         if args.backend=='fpga':
             board=FPGA(native_io=not args.python_io,debug_clear=args.debug_clear,wait_seconds=args.fpga_wait_seconds)
+            board.set_zero_narrow(not args.gdn_zero_narrow_off)
+            board.set_start_guard_us(args.start_guard_us)
+            board.set_start_guard_mode(args.start_guard_mode)
+            if args.start_guard_mode=='adaptive':
+                print('DIAGNOSTIC: adaptive done-bit start fence (default is fixed100us)',flush=True)
+            if args.start_guard_us!=100:
+                print(f'DIAGNOSTIC: start guard {args.start_guard_us}us (validated default100us)',flush=True)
+            if args.gdn_zero_narrow_off:
+                print('DIAGNOSTIC: session zero padding / narrow feature ports disabled',flush=True)
             if args.gdn_backend in ('c-k-narrow','c-k-multihead'):
                 board.set_kn_witness(args.gdn_kn_witness)
                 board.set_csb_burst(not args.gdn_kn_expand_burst)
@@ -145,7 +161,10 @@ def main():
             provider=FPGALinear(assets,board,args.expert_slots,args.cache_policy,args.cache_horizon,c1_fused=args.gdn_backend=='c1-fused',mtp_assets=mtp_assets)
             report['optimization']={'native_io':not args.python_io,'debug_clear':args.debug_clear,
                                     'hardware_argmax':not args.python_io and not args.full_logits,
-                                    'fused_experts':args.fused_experts,'moe_backend':args.moe_backend}
+                                    'fused_experts':args.fused_experts,'moe_backend':args.moe_backend,
+                                    'start_guard_us':args.start_guard_us,
+                                    'start_guard_mode':args.start_guard_mode,
+                                    'zero_narrow':not args.gdn_zero_narrow_off}
             print(f'HBM CACHE: {args.expert_slots}/{provider.max_slots} slots/layer, policy={args.cache_policy}, shared experts resident',flush=True)
             report['hbm_layout']=provider.layout
         else:provider=CPULinear(assets)
@@ -256,11 +275,13 @@ def main():
         report['status']='COMPLETED';report['linear_stats']=provider.stats;report['model_stats']=model.stats
         if board:
             report['board_stats']=board.stats;report['expert_cache_stats']=provider.cache.stats;report['expert_store_stats']=provider.cache.store.stats
+            report['zero_padding']=board.zero_padding_stats()
             (output/'expert_cache.json').write_text(json.dumps({'created_by':'hanjunyi','events':provider.cache.events},indent=2)+'\n')
         if args.gdn_backend in ('c-k-narrow','c-k-multihead') and board:
             report['gdn_kn'].update(board.kn_stats())
             report['gdn_kn']['launches']=int(board.lib.q36_launches(board.handle))
             report['gdn_kn']['csr_burst']=board.csr_stats()
+            report['gdn_kn']['zero_padding']=board.zero_padding_stats()
             report['gdn_kn']['model_weight_dma']={'resident_bytes':provider.stats.get('resident_bytes',0),
                 'expert_upload_bytes':provider.cache.stats.get('upload_bytes',0),
                 'expert_read_bytes':provider.cache.store.stats.get('read_bytes',0)}

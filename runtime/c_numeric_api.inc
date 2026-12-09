@@ -7,10 +7,14 @@ extern "C" int q36_c_numeric(HANDLE h,void* opaque,int kind,const float* first,c
             throw std::runtime_error("Invalid C numeric call");
         auto& io=*static_cast<Q36NativeIO*>(opaque);
         const uint64_t a=0x0e400000,b=0x0e410000,out=0x0e420000;
+        // Dedicated 32-channel gate inputs keep narrow zero-padding windows away
+        // from the 8192-channel activation uploads that reuse a/b every step.
+        const uint64_t gate_a=0x0e450000,gate_b=0x0e460000;
         uint64_t inputs[2]={a,b},outputs[2]={out,0x0e430000};
         if(kind==0)q36_upload_feature(io,first,8192,a);
         else if(kind==1||kind==3){q36_c1_upload_rows(io,first,a);if(second)q36_c1_upload_rows(io,second,b);}
-        else if(kind==2){q36_upload_feature(io,first,32,a);q36_upload_feature(io,second,32,b);}
+        else if(kind==2){inputs[0]=gate_a;inputs[1]=gate_b;
+            q36_upload_feature(io,first,32,gate_a);q36_upload_feature(io,second,32,gate_b);}
         else throw std::runtime_error("Unknown C numeric graph");
         auto tick=std::chrono::steady_clock::now();
         switch(kind){

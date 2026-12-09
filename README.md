@@ -56,6 +56,19 @@ OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/compare_gdn_kn_burst.p
 
 本轮只有主机侧验证通过（`evidence/gdn_align_host_v2/SUMMARY.json`、`evidence/gdn_align_kn_host_v2/SUMMARY.json`、Compiler standalone）；本机当前无`/dev/xdma0_*`且未加载xdma模块，**板级A/B和性能结论尚未产生**。早期`evidence/gdn_burst_exact_*`记录的是修复前"CSB burst short write"失败，不覆盖为本轮结果。host pack微测在本机约1.07–2.16x波动（受内存带宽/CPU状态影响），不是整网提速结论；仍为research-only，不设默认、不自动提交。
 
+## 剩余GDN对齐评估与第四波（新增未提交）
+
+按用户要求先评估 MoE vs dense/AUX 的可移植性，再只做不依赖AUX的部分，详见 **GDN_REMAINING_ALIGNMENT_EVALUATION.md**：工程5是 dense 2B + QDMA + `port_stride=1<<30`（32GiB窗）+ 冻结PDI/ELF/AUX；本模型是 MoE 35B-A3B + XDMA + `PORT_STRIDE=1<<28`（8GiB窗），量化权重16.89GiB（routed experts 15.94GiB）已超整窗2.1倍，常驻Embedding表所需局部地址 `0x1d000000` 也超每口256MiB。**因此整机零模型DMA、联合冷载、R139/AUX descriptor、R40常驻Embedding行、固定T64 AUX prefill 都不做**，MoE必须继续流式加载专家。
+
+已实现：① 会话级 zero padding + 窄端口（工程5 位置18供零/A/B N32 的等价），专用gate输入局部地址、写脏失效、冷witness、`zero_padding`记账；② 100us guard 差距诊断（`--start-guard-us`、`--start-guard-mode`、`tools/compare_start_guard.py`），自适应done位栅栏实测不可行；③ 第三波CSR burst板级A/B补齐。CLI另加 `--gdn-zero-narrow-off` 作同板对照，默认窄端口开启、guard固定100us不变。
+
+```bash
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/compare_gdn_zero_padding.py --tokens 8 --output evidence/my_zero_ab.json
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/compare_start_guard.py --guard 50 --tokens 8 --output evidence/my_guard_ab.json
+```
+
+同板窄端口A/B、8步exactness、16token单层、grouped/serial/reset、强制回退、CSR burst A/B全部PASS；CPU严格精度门仍FAIL。guard100/50/0 长生成31 ID/EOS一致，decode 0.647/0.899/1.359TPS，但**guard缩短仅诊断、不推广**（历史stale R1=1事故+单板单prompt不足以证明安全）。默认100us、默认A/MTP/`c-k-narrow`、100us guard与research-only标记均不变；本轮不commit/push。
+
 ## MTP预测与开关（新增未提交）
 
 默认MTP开启，每轮最多2个草稿，`--mtp-steps 1..8`可配置；`--no-mtp`完全关闭，普通greedy不加载MTP资产。MTP是实际量化FC＋full-attention/MoE预测层，共享本地embedding/LMhead；草稿必须由主模型校验，不直接输出。

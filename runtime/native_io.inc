@@ -17,6 +17,13 @@ struct Q36NativeIO {
     int kn_phase=0; // 0 cold, 1 warm
     uint64_t kn_generation=0;
     uint64_t kn_cold_calls=0,kn_warm_calls=0,kn_k_bytes=0,kn_k_beats=0,kn_witness_failures=0;
+    // Session-level positive-zero padding for narrow feature windows. This is
+    // the portable analogue of engineering5's cold-position padding + first
+    // consumer narrow read (A/B N32), without AUX descriptors or width fields.
+    struct ZeroWindow { uint64_t local; size_t bytes; int active_ports; bool ready; };
+    std::vector<ZeroWindow> zero_windows;
+    bool zero_narrow_enabled=true, zero_init_active=false;
+    uint64_t zero_cold_inits=0,zero_skipped_writes=0,zero_skipped_reads=0,zero_witness_failures=0;
     double dma_seconds=0, exec_seconds=0;
     ~Q36NativeIO() { if(h2c>=0)close(h2c); if(c2h>=0)close(c2h); free(buffer); }
     void reserve(size_t n) {
@@ -25,7 +32,17 @@ struct Q36NativeIO {
         if(posix_memalign(&next,4096,n+4096))throw std::runtime_error("native DMA allocation failed");
         free(buffer);buffer=static_cast<uint8_t*>(next);capacity=n+4096;
     }
+    void invalidate_zero_windows(uint64_t address,size_t n) {
+        if(zero_init_active)return; // Cold initialization writes padding ports itself.
+        const uint64_t local=address&((1ull<<28)-1);
+        const int port=int(address>>28);
+        for(auto& window:zero_windows) {
+            if(port>=window.active_ports && local<window.local+window.bytes &&
+               window.local<local+n)window.ready=false;
+        }
+    }
     void transfer(bool write,uint64_t address,size_t n) {
+        if(write)invalidate_zero_windows(address,n);
         reserve(n);auto started=std::chrono::steady_clock::now();
         void* p=buffer+(address&4095);
         ssize_t count=write?pwrite(h2c,p,n,address):pread(c2h,p,n,address);
@@ -34,6 +51,7 @@ struct Q36NativeIO {
         ++calls;bytes+=n;
     }
     void transfer_at(bool write,uint64_t address,size_t n,size_t buffer_offset) {
+        if(write)invalidate_zero_windows(address,n);
         reserve(buffer_offset+n+4096);auto started=std::chrono::steady_clock::now();
         void* p=buffer+buffer_offset;
         ssize_t count=write?pwrite(h2c,p,n,address):pread(c2h,p,n,address);
@@ -42,6 +60,37 @@ struct Q36NativeIO {
         ++calls;bytes+=n;
     }
 };
+static int q36_active_ports(int channels) {
+    if(channels<=0)return 0;
+    return std::min(32,(channels+15)/16); // 16 FP16 lanes per port/group.
+}
+static bool q36_zero_window_bytes(const uint8_t* p,size_t n) {
+    for(size_t i=0;i<n;++i)if(p[i])return false;
+    return true;
+}
+static void q36_ensure_zero_padding(Q36NativeIO& io,uint64_t local,size_t bytes,int active_ports) {
+    Q36NativeIO::ZeroWindow* found=nullptr;
+    for(auto& window:io.zero_windows)
+        if(window.local==local&&window.bytes==bytes&&window.active_ports==active_ports){found=&window;break;}
+    if(!found){io.zero_windows.push_back({local,bytes,active_ports,false});found=&io.zero_windows.back();}
+    if(found->ready)return;
+    io.reserve(bytes);
+    uint8_t* zeros=io.buffer+(local&4095);
+    memset(zeros,0,bytes);
+    io.zero_init_active=true;
+    for(int port=active_ports;port<32;++port)
+        io.transfer(true,uint64_t(port)*(1ull<<28)+local,bytes);
+    // Cold padding witness is mandatory once per generation, as in engineering5.
+    for(int port=active_ports;port<32;++port){
+        io.transfer(false,uint64_t(port)*(1ull<<28)+local,bytes);
+        if(!q36_zero_window_bytes(io.buffer+(local&4095),bytes)){
+            io.zero_init_active=false;++io.zero_witness_failures;
+            throw std::runtime_error("Narrow zero padding witness failed");
+        }
+    }
+    io.zero_init_active=false;
+    ++io.zero_cold_inits;found->ready=true;
+}
 static uint16_t q36_half(float x) {
     uint32_t u;memcpy(&u,&x,4);uint16_t sign=(u>>16)&0x8000;
     uint32_t exp=(u>>23)&255,m=u&0x7fffff;
@@ -76,8 +125,14 @@ extern "C" void q36_test_half_unpack(const uint16_t* x,float* out,size_t n) {
 }
 static void q36_upload_feature(Q36NativeIO& io,const float* x,int channels,uint64_t local) {
     const size_t groups=(channels+511)/512,n=groups*32;
+    int ports=32;
+    if(io.zero_narrow_enabled){
+        ports=q36_active_ports(channels);
+        if(ports<32)q36_ensure_zero_padding(io,local,n,ports);
+        io.zero_skipped_writes+=32-ports;
+    }
     io.reserve(n);
-    for(int port=0;port<32;++port) {
+    for(int port=0;port<ports;++port) {
         uint16_t* dst=reinterpret_cast<uint16_t*>(io.buffer+(local&4095));
         for(size_t g=0;g<groups;++g)for(int lane=0;lane<16;++lane) {
             size_t ch=g*512+port*16+lane;dst[g*16+lane]=ch<size_t(channels)?q36_half(x[ch]):0;
@@ -87,7 +142,9 @@ static void q36_upload_feature(Q36NativeIO& io,const float* x,int channels,uint6
 }
 static void q36_receive_feature(Q36NativeIO& io,float* x,int channels,uint64_t local) {
     const size_t groups=(channels+511)/512,n=groups*32;
-    for(int port=0;port<32;++port) {
+    int ports=io.zero_narrow_enabled?q36_active_ports(channels):32;
+    io.zero_skipped_reads+=32-ports;
+    for(int port=0;port<ports;++port) {
         io.transfer(false,uint64_t(port)*(1ull<<28)+local,n);
         const uint16_t* src=reinterpret_cast<uint16_t*>(io.buffer+(local&4095));
         for(size_t g=0;g<groups;++g)for(int lane=0;lane<16;++lane) {
@@ -120,6 +177,20 @@ extern "C" int q36_kn_set_witness(void* p,int enabled) {
     if(!p||enabled<0||enabled>1){error="Invalid K-narrow witness flag";return -1;}
     auto& io=*static_cast<Q36NativeIO*>(p);io.kn_witness_enabled=enabled!=0;return 0;
 }
+extern "C" int q36_set_zero_narrow(void* p,int enabled) {
+    if(!p||enabled<0||enabled>1){error="Invalid zero padding narrow flag";return -1;}
+    // Diagnostic A/B switch: disabled restores the original 32-port form.
+    auto& io=*static_cast<Q36NativeIO*>(p);io.zero_narrow_enabled=enabled!=0;return 0;
+}
+extern "C" void q36_zero_stats(void* p,uint64_t* counts) {
+    if(!p||!counts)return;
+    auto& io=*static_cast<Q36NativeIO*>(p);
+    counts[0]=io.zero_cold_inits;counts[1]=io.zero_skipped_writes;
+    counts[2]=io.zero_skipped_reads;counts[3]=io.zero_witness_failures;
+    uint64_t ready=0;for(const auto& window:io.zero_windows)ready+=window.ready;
+    counts[4]=ready;counts[5]=io.zero_windows.size();
+}
+extern "C" int q36_active_ports_probe(int channels) { return q36_active_ports(channels); }
 extern "C" int q36_graph_io(HANDLE h,void* opaque,int graph,const uint64_t* parameters,
     const float* input,int chin,uint64_t input_address,const uint64_t* outputs,
     const int* channels,int count,float* result,int clear_output) {

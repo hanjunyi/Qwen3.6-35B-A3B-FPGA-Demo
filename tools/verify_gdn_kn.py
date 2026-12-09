@@ -38,7 +38,7 @@ def main():
         print(f'{name}: exit={proc.returncode}, {step["seconds"]:.3f}s', flush=True)
         return proc.returncode, (output / (name + '.log')).read_text(errors='replace')
     run('build', [sys.executable, '-I', str(ROOT / 'tools/build.py')], 'build')
-    for name in ['test_gdn_kn.py', 'test_gdn_kn_pack.py', 'test_c_full_contract.py', 'test_c_state_reset.py',
+    for name in ['test_gdn_kn.py', 'test_gdn_kn_pack.py', 'test_gdn_zero_padding.py', 'test_c_full_contract.py', 'test_c_state_reset.py',
                  'test_c_validation.py', 'test_cpu_math.py', 'test_layout.py',
                  'test_compiled_schedule.py', 'test_deployment.py']:
         run(name[:-3], [sys.executable, '-I', str(ROOT / 'tests' / name)], 'unit')
@@ -47,7 +47,9 @@ def main():
             ('board_exact', [sys.executable, '-I', str(ROOT / 'tools/compare_gdn_kn.py'),
                              '--tokens', '8', '--output', str(output / 'board_exact.json')]),
             ('board_burst_ab', [sys.executable, '-I', str(ROOT / 'tools/compare_gdn_kn_burst.py'),
-                                '--tokens', '8', '--output', str(output / 'board_burst_ab.json')])
+                                '--tokens', '8', '--output', str(output / 'board_burst_ab.json')]),
+            ('board_zero_padding_ab', [sys.executable, '-I', str(ROOT / 'tools/compare_gdn_zero_padding.py'),
+                                       '--tokens', '8', '--output', str(output / 'board_zero_padding_ab.json')])
         ]
         for name, command in board_steps:
             rc, log = run(name, command, 'board_exactness')

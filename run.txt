@@ -26,6 +26,14 @@ Compiler csb_burst=True生成q36_kn_read/q36_kn_outer的CSB_Write_Burst_16(130,.
 控制重排：共享alpha广播模板，每次recurrent仅32次q36_half(alpha)，warm非K端口只写连续非K区；tests/test_gdn_kn_pack.py逐字节对照旧循环。
 主机回归evidence/gdn_align_host_v2/SUMMARY.json、evidence/gdn_align_kn_host_v2/SUMMARY.json及Compiler standalone PASS；本机当前无xdma设备，板级A/B与性能结论待设备恢复后运行，不宣称提速。
 
+剩余GDN对齐评估/第四波（新增未提交，仅可移植项）：
+评估见GDN_REMAINING_ALIGNMENT_EVALUATION.md；dense2B+QDMA+32GiB窗 vs MoE35B+XDMA+8GiB窗，权重16.89GiB超窗，AUX/联合冷载/零模型DMA/R139/常驻Embedding/T64 AUX prefill明确不做。
+会话级zero padding+窄端口：默认开启，--gdn-zero-narrow-off作对照；q36_zero_stats写入run.json/KN_REPORT的zero_padding。
+同板A/B：OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/compare_gdn_zero_padding.py --tokens 8 --output evidence/my_zero_ab.json
+guard诊断：--start-guard-us 0..1000、--start-guard-mode fixed|adaptive；OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/compare_start_guard.py --guard 50 --tokens 8 --output evidence/my_guard_ab.json
+默认fixed/100us不变；adaptive done位栅栏实测失败保留，guard缩短只是诊断不推广。
+长生成guard100/50/0 decode0.647/0.899/1.359TPS，31ID/EOS一致；CPU严格精度门仍FAIL；不commit/push。
+
 GDN阶段合批（用户已提交，完整C的NPU路径，不是A）：
 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/generate.py --no-mtp --backend fpga --gdn-backend c-full-stage --moe-backend batch --moe-prefill-groups --expert-slots 86 --fpga-wait-seconds 120 --prompt '你好，请用一句话介绍自己。' --max-new-tokens 32 --output runs/my_gdn_stage
 同条件原C对照改--gdn-backend c-full；decode0.422→0.592TPS，31ID一致，仍慢于A。

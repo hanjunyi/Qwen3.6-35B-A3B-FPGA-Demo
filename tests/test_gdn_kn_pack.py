@@ -139,7 +139,8 @@ class KNBurstContract(unittest.TestCase):
         self.assertIn('extern "C" void CSB_Write_Burst_16', hal)
         self.assertIn('if (!h || base != 130)', hal)
         self.assertIn('h->regs[base + i] = words[i]', hal)
-        self.assertIn('std::chrono::microseconds(100)', hal)
+        self.assertIn('q36_start_guard_us = 100', hal)
+        self.assertIn('std::chrono::microseconds(q36_start_guard_us)', hal)
         burst = hal[hal.index('extern "C" void CSB_Write_Burst_16'):]
         burst = burst[:burst.index('static int DDR_Write_bin')]
         self.assertNotIn('pwrite', burst)

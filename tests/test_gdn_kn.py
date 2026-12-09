@@ -21,7 +21,8 @@ class KNContracts(unittest.TestCase):
 
     def test_no_handwritten_csr_or_imported_artifacts(self):
         hal = (ROOT / 'runtime/fpga_hal.cpp').read_text()
-        self.assertIn('std::chrono::microseconds(100)', hal)
+        self.assertIn('q36_start_guard_us = 100', hal)
+        self.assertIn('std::chrono::microseconds(q36_start_guard_us)', hal)
         for name in ['runtime/gdn_kn_io.inc', 'runtime/gdn_kn.py',
                      'script/only_hbm/qwen36_gdn_kn_stage.py']:
             path = (COMPILER / name) if name.startswith('script/') else (ROOT / name)
