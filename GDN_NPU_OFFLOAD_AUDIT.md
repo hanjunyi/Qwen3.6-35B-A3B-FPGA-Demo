@@ -13,7 +13,7 @@
 | R65–R67 合写 | **非AUX类比已做** | `csb_burst=True` 生成 `CSB_Write_Burst_16`，MVM侧 `CSB_Write_Burst_33`；同板A/B逐位一致、无速度收益 |
 | R73 独立启动 / R64/R129 完成栅栏 | **部分** | 固定100us guard + `CSB_Read`轮询；`--gdn-fast-start`(flush)与`--start-guard-us`为诊断，adaptive失败保留 |
 | K搬运宽度与AXI span下降、10,496周期/步省 | **部分等价** | 连续非K布局、窄端口，暖步H2C降约120–204 calls/步；未做R139级周期归因 |
-| 8,928 K padding正零窗验收 | **部分** | 冷步32端口×4096B读回 + 可选warm witness；没有工程5的8,928窗逐窗审计 |
+| 8,928 K padding正零窗验收 | **逐窗审计已做** | 按32B HBM行逐窗计数/失败窗计数（`witness_windows`/`witness_failed_windows`）；板级11264窗与801792窗均0失败；不宣称复现工程5固定样本数字 |
 | 331 AUX组 / 10,582启动/token | **不做（AUX绑定）** | 主线是 generated `model_run` CSR，不导入冻结AUX/ELF/PDI |
 | P4 case_trp 联合常驻 prefill / 30,768命令/1,962组 | **部分** | `--prefill-chunk`(默认32) + `--moe-backend batch --moe-prefill-groups`；无冻结组计划 |
 | 一次联合冷载 + 权重/固定表/Embedding常驻 | **不做** | 16.89GiB权重 > 8GiB窗口；XDMA vs QDMA；`zero_model_dma_claim=false` |
@@ -33,9 +33,9 @@
 
 1. **无host重排的GDN常驻执行链**：把 `conv_silu -> l2norm/gates -> 递推 -> gated_norm` 串成一次native调度，中间结果留HBM，由生成图的 `model_run`/step函数用binding地址交接，省掉当前每个 `numeric()`/`recurrent()` 的 C2H+H2C 往返（当前 `c_full.py::_step` 有约6次中间host边界/层）。这是工程5"State/Conv/KV原址交接"的可移植内核，不动bitstream/AUX。
 2. **累积 KV cache 逐位等价**：`tools/diagnose_fa_kv.py` 已固化 gap（step1 rel_l2≈0.642）；需按位置生成/重绑定地址计划（AUX-like但不导入冻结计划），或host直接上传完整累积cache的weight layout并调度生成图的单个step。已排除的失败假设见 `FULL_ATTENTION_NPU_ALIGNMENT.md`。
-3. **固定T64 chunk-prefill的非AUX部分**：`--prefill-chunk 64` 已支持范围，但没有按层保持GDN/KV时序的整图分组与 Neumann 式固定chunk提交；可先做纯软件层的分组/代际票据，不导入AUX。
-4. **工程5式逐窗审计/ABBA配对统计**：把 cold/warm witness 扩到逐窗计数（对标8,928窗），并加 AB/BA 配对报告；纯host可验证，不改硬件。
-5. **R73独立启动的安全等价**：`adaptive` done-bit栅栏失败；可改成"写start后读回start寄存器 + 完成位0→1迁移"并做多prompt/多后端验收，再考虑缩短默认guard（当前默认100us不动）。
+3. ~~**固定T64 chunk-prefill的非AUX部分**~~ **已做（纯软件层）**：`Decoder` 代际票据 + `runtime/ticket_audit.py` 按层 chronology 审计 + `tools/verify_gdn_tickets.py`，`run.json`/`KN_REPORT.json` 记 `gdn_tickets`；见 WAVE15_ALIGNMENT.md 第2节。不动整图分组/AUX。
+4. ~~**工程5式逐窗审计**~~ **已做**：32B 行逐窗计数与失败窗计数，板级11264/801792窗0失败；ABBA 配对报告在 `tools/compare_gdn_dialogs.py` 已有，见 WAVE15_ALIGNMENT.md 第1节。
+5. ~~**R73独立启动的安全等价**~~ **已做**：第13次提交的 `flush` posted-write 栅栏默认 + `tools/probe_start_fence.py` preflight + 多prompt/ABBA 验收；`adaptive` 失败保留，fixed/100us 回退保留。
 
 ### 2B. 绑定工程5冻结PDI/AUX/QDMA，按既有约束明确不做
 

@@ -60,6 +60,16 @@ class Decoder:
             self.close()
             raise
         self.position=0;self.last_routes={};self.stats={'cpu_math_s':0.,'tokens':0}
+        # Engineering5-style generation tickets for the non-AUX part of fixed
+        # chunk prefill: pure host accounting of GDN/KV chronology, no compute.
+        self.ticket_generation=0;self.tickets=[]
+    def _ticket(self,kind,layer,start,count):
+        self.tickets.append({'sequence':len(self.tickets),'generation':self.ticket_generation,
+            'kind':kind,'layer':layer,'start':start,'count':count,
+            'gdn_backend':self.gdn_backend,'attention_backend':self.attention_backend})
+    def ticket_report(self):
+        from runtime.ticket_audit import audit_tickets
+        return audit_tickets(self.tickets,self.ticket_generation)
 
     def _create_mixers(self,assets,linear,max_tokens,gdn_backend,attention_backend='cpu'):
         for layer in self.layers:
@@ -128,6 +138,7 @@ class Decoder:
     def reset(self):
         for mixer in self.mixers.values():mixer.reset()
         self.position=0;self.last_routes={}
+        self.ticket_generation+=1;self.tickets.clear()
 
     def expert(self,hidden,prefix):
         if self.fused_experts:return self.linear.expert_fused(hidden,prefix)
@@ -200,6 +211,7 @@ class Decoder:
             return np.stack(rows) if return_all else hidden
         hidden=np.stack([self.assets.embedding(t).astype(np.float16).astype(np.float32) for t in tokens])
         for layer in self.layers:
+            self._ticket('prefill_layer',layer,self.position,len(tokens))
             p=f'block{layer:02d}';attention=[]
             for row in hidden:
                 x=self._ln(row,p+'.input_layernorm',layer)
@@ -271,6 +283,7 @@ class Decoder:
         hidden=self.assets.embedding(token).astype(np.float16).astype(np.float32)
         for layer in self.layers:
             hidden=self.layer(hidden,layer)
+            self._ticket('decode',layer,self.position,1)
             if callback:callback(layer,hidden,self.last_routes[layer])
         self.position+=1;self.stats['tokens']+=1
         return hidden

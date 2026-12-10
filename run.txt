@@ -166,3 +166,13 @@ QWEN3_LN_CPU_LAYERS=30 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools
 QWEN3_LN_CPU_LAYERS=30 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/generate.py --no-mtp --backend fpga --moe-backend batch --moe-prefill-groups --expert-slots 86 --fpga-wait-seconds 120 --prompt '你好，请用一句话介绍自己。' --max-new-tokens 8 --output runs/my_wave14
 诊断：python3 -I tools/compare_fa_slots.py --steps 4 --output evidence/my_fa_slots.json；python3 -I tools/compare_fa_batch.py --steps 4 --output evidence/my_fa_batch.json
 部署需带generated_fa_slots/；全套回归/tmp/vkn_wave14/SUMMARY.json PASS；未commit/push。
+
+GDN对齐第十五次（新增未提交）：逐窗K padding审计 + GDN/KV时序代际票据。
+kn_zero_witness改为32B行逐窗计数，q36_kn_stats/kn_stats新增witness_windows/witness_failed_windows；
+tools/compare_gdn_kn.py --tokens 8 --witness 实测11264窗0失败，带--gdn-kn-witness短对话801792窗0失败。
+Decoder增ticket_generation/tickets，runtime/ticket_audit.py按层核对chronology，run.json/KN_REPORT.json记gdn_tickets（实测320票据/40层/chonology_ok）。
+验收命令（默认witness关闭、不改变性能）：
+QWEN3_LN_CPU_LAYERS=30 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/generate.py --no-mtp --backend fpga --gdn-backend c-k-narrow --gdn-kn-witness --moe-backend batch --moe-prefill-groups --expert-slots 86 --fpga-wait-seconds 120 --prompt '你好，请用一句话介绍自己。' --max-new-tokens 8 --output runs/my_wave15
+python3 -I tools/verify_gdn_tickets.py --output evidence/my_tickets.json；python3 -I tests/test_gdn_alignment_wave15.py
+实测该命令 decode1.259/prefill1.155 TPS（witness逐窗读回开销，默认关闭不受影响）；全套回归/tmp/vkn_wave15/SUMMARY.json PASS。
+剩余硬限制项见WAVE15_ALIGNMENT.md第5节；未commit/push。

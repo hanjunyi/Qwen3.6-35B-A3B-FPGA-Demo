@@ -17,6 +17,9 @@ struct Q36NativeIO {
     int kn_phase=0; // 0 cold, 1 warm
     uint64_t kn_generation=0;
     uint64_t kn_cold_calls=0,kn_warm_calls=0,kn_k_bytes=0,kn_k_beats=0,kn_witness_failures=0;
+    // Engineering5-style per-window K padding audit: one 32 B HBM row is one
+    // positive-zero witness window (128 rows per 4096 B port window).
+    uint64_t kn_witness_windows=0,kn_witness_failed_windows=0;
     // Session-level positive-zero padding for narrow feature windows. This is
     // the portable analogue of engineering5's cold-position padding + first
     // consumer narrow read (A/B N32), without AUX descriptors or width fields.
@@ -173,6 +176,7 @@ extern "C" void q36_kn_stats(void* p,uint64_t* counts) {
     auto& io=*static_cast<Q36NativeIO*>(p);
     counts[0]=io.kn_generation;counts[1]=io.kn_cold_calls;counts[2]=io.kn_warm_calls;
     counts[3]=io.kn_k_bytes;counts[4]=io.kn_k_beats;counts[5]=io.kn_witness_failures;
+    counts[6]=io.kn_witness_windows;counts[7]=io.kn_witness_failed_windows;
 }
 extern "C" int q36_kn_set_witness(void* p,int enabled) {
     if(!p||enabled<0||enabled>1){error="Invalid K-narrow witness flag";return -1;}

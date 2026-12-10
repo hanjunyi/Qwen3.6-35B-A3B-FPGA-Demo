@@ -105,17 +105,22 @@ extern "C" int q36_kn_pack_control_reference(void* host_buffer,int port,
 }
 
 static bool kn_zero_witness(Q36NativeIO& io,int port,uint64_t local,bool allow_lane0) {
-    const size_t n=4096;
+    const size_t n=4096,row_bytes=32;
     io.transfer(false,uint64_t(port)*(1ull<<28)+local,n);
     const auto* p=io.buffer+(local&4095);
-    if(!allow_lane0){
-        for(size_t i=0;i<n;++i)if(p[i])return false;
-        return true;
+    size_t failed=0;
+    // Engineering5 positive-zero window analogue: one 32 B HBM row is one
+    // witness window (128 windows per 4096 B port window). lane0 may carry the
+    // K-column value on the K-carrying port, so bytes 2..31 must stay zero.
+    for(size_t row=0;row<n;row+=row_bytes) {
+        ++io.kn_witness_windows;
+        bool bad=false;
+        for(size_t byte=allow_lane0?2:0;byte<row_bytes;++byte)
+            if(p[row+byte]){bad=true;break;}
+        if(bad)++failed;
     }
-    // K-column rows have 16 FP16 lanes=32 bytes; only lane0 may carry a value.
-    for(size_t row=0;row<n;row+=32)
-        for(size_t byte=2;byte<32;++byte)if(p[row+byte])return false;
-    return true;
+    io.kn_witness_failed_windows+=failed;
+    return failed==0;
 }
 
 extern "C" int q36_kn_recurrent(HANDLE h,void* opaque,int layer,int bank,

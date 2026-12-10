@@ -254,9 +254,10 @@ class FPGA:
 
     def kn_stats(self):
         if not self.io_handle:return {}
-        values=(C.c_uint64*6)()
+        values=(C.c_uint64*8)()
         self.lib.q36_kn_stats(self.io_handle,values)
-        keys=('cold_generation','cold_calls','warm_calls','k_bytes','k_beats','witness_failures')
+        keys=('cold_generation','cold_calls','warm_calls','k_bytes','k_beats',
+              'witness_failures','witness_windows','witness_failed_windows')
         return dict(zip(keys,map(int,values)))
 
     def set_kn_witness(self,enabled):

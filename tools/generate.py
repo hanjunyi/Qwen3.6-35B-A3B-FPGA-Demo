@@ -216,7 +216,12 @@ def main():
                                     'attention_backend':args.attention_backend,
                                     'fa_npu_offload':args.fa_npu_offload,
                                     'moe_npu_merge':args.moe_npu_merge,
-                                    'ln_cpu_layers':ln_cpu_layers}
+                                    'ln_cpu_layers':ln_cpu_layers,
+                                    'gdn_backend':args.gdn_backend,
+                                    'gdn_kn_witness':args.gdn_kn_witness,
+                                    'expert_slots':args.expert_slots,
+                                    'prefill_chunk':args.prefill_chunk,
+                                    'mtp':args.mtp}
             print(f'HBM CACHE: {args.expert_slots}/{provider.max_slots} slots/layer, policy={args.cache_policy}, shared experts resident',flush=True)
             report['hbm_layout']=provider.layout
         else:provider=CPULinear(assets)
@@ -325,6 +330,7 @@ def main():
             format_phase('PREFILL TOTAL',len(ids),report['prefill_s'])+'\n'+decode_summary+'\n'+
             f'SETUP: {report["setup_s"]:.3f} s\nTTFT: {report["ttft_s"]:.3f} s\n')
         report['status']='COMPLETED';report['linear_stats']=provider.stats;report['model_stats']=model.stats
+        report['gdn_tickets']=model.ticket_report()
         if board:
             report['board_stats']=board.stats;report['expert_cache_stats']=provider.cache.stats;report['expert_store_stats']=provider.cache.store.stats
             report['zero_padding']=board.zero_padding_stats()
@@ -344,6 +350,7 @@ def main():
             report['gdn_kn']['model_weight_dma']={'resident_bytes':provider.stats.get('resident_bytes',0),
                 'expert_upload_bytes':provider.cache.stats.get('upload_bytes',0),
                 'expert_read_bytes':provider.cache.store.stats.get('read_bytes',0)}
+            report['gdn_kn']['tickets']=report['gdn_tickets']
             (output/'KN_REPORT.json').write_text(json.dumps({'created_by':'hanjunyi',**report['gdn_kn']},indent=2)+'\n')
         (output/'OUTPUT.txt').write_text('Created by hanjunyi\n'+report['text']+'\n')
     except BaseException as exc:report['status']='ERROR';report['error']=str(exc);raise
