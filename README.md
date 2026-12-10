@@ -7,7 +7,7 @@
 
 已经包含：本地 backend.build 头文件、FPGA HAL、CPU GDN/attention、全部文本量化打包权重、norm、BF16 embedding、GDN参数和tokenizer。没有指向旧工程的运行期symlink。
 
-迁移需保留 `assets/`、`generated/`、`generated_opt/`、`generated_c/`、`generated_c1/`、`generated_moe/`、`generated_gdn_fast/`、`generated_gdn_kn/`、`generated_gdn_km/`、`generated_fa/`、`generated_fa_offload/`、`generated_ln/`、`generated_mtp/`、`runtime/`、`tools/`；可排除 `.git/`、`archive/`、`packed/`（旧原型缓存）、`build/`、`runs/`、`evidence/`。Git不包含assets，需单独复制部署数据。目标机器重新build。
+迁移需保留 `assets/`、`generated/`、`generated_opt/`、`generated_c/`、`generated_c1/`、`generated_moe/`、`generated_gdn_fast/`、`generated_gdn_kn/`、`generated_gdn_km/`、`generated_fa/`、`generated_fa_offload/`、`generated_fa_cumulative/`、`generated_moe_merge/`、`generated_ln/`、`generated_mtp/`、`runtime/`、`tools/`；可排除 `.git/`、`archive/`、`packed/`（旧原型缓存）、`build/`、`runs/`、`evidence/`。Git不包含assets，需单独复制部署数据。目标机器重新build。
 
 `assets/weights`约16.9GiB（31,141矩阵）；embedding约970MiB；新增 `assets/experts_packed` 为按层索引的专家SSD存储，约15.9GiB。当前保留矩阵文件供CPU对拍，部署需包含两者，不是只复制源码。
 
@@ -115,6 +115,10 @@ OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/compare_gdn_dialogs.py
 ## QWEN3_LN_CPU_LAYERS 开关（新增未提交）
 
 `QWEN3_LN_CPU_LAYERS` 默认 -1：负数表示全部 LN 走 NPU；`N>=0` 表示 decoder 层 0..N 的 LN0/LNQ/LNK/LN1 留 CPU，其余走 NPU；也可用 `--ln-cpu-layers`。Compiler 生成三张 NPU LN 图并 export 到 `generated_ln/`，Demo 的 `runtime/ln.py` + `runtime/ln_io.inc` 负责权重打包与按层选择；主机契约/回归 PASS。板级效果待板卡恢复后验证；详见 **FULL_ATTENTION_NPU_ALIGNMENT.md**。
+
+## 启动栅栏与审计 3/4/5 项（新增未提交）
+
+默认启动栅栏已改为 `flush`（写 start 后 MMIO 读回作 posted-write fence），与工程5的"无每次 start 固定空等"启动节奏对齐；工程5靠 QDMA/AUX 完成栅栏（R65-67/R73/R64），没有同名开关。`--start-guard-mode fixed` 是 100us 回退，`tools/probe_start_fence.py` 是部署前板级自检。同条件长生成 decode 1.322 → 1.754 TPS、prefill 1.209 → 1.457 TPS，ID/EOS/text 逐位一致；无 VCS/RTL 级握手证明，证据限单板 ≤192 token。`--moe-npu-merge` 把 MoE 的 `hidden+routed+shared*sigmoid(scalar)` 放到生成图（同板 A/B PASS、末 token 有差异、默认关闭）。第3项最大边界已在 `c-full-stage`/`c-k-narrow` 单图融合，剩余边界受 layout 算子限制；第4项两条候选路径均 `proven=false`，累积 KV gap 未变。详见 **WAVE13_ALIGNMENT.md** 与 **GDN_NPU_OFFLOAD_AUDIT.md**。
 
 ## 第3节三项 CPU 算术 NPU 化（新增未提交，RESEARCH_ONLY）
 

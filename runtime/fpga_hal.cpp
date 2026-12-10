@@ -22,9 +22,11 @@ using HANDLE = Handle*;
 static thread_local std::string error;
 static thread_local HANDLE q36_active_device = nullptr;
 static bool q36_csb_burst_enabled = true;
-// Diagnostic only: default keeps the validated 100us start handshake guard.
+// Engineering5-style no-fixed-wait start rhythm is the default: mode 2 posts
+// the start and uses one MMIO readback as posted-write fence, then generated
+// graphs poll their done bit. fixed/100us remains an explicit fallback.
 static uint64_t q36_start_guard_us = 100;
-static int q36_start_guard_mode = 0; // 0 fixed (validated default), 1 adaptive done-bit fence, 2 posted-write flush
+static int q36_start_guard_mode = 2; // 0 fixed 100us fallback, 1 adaptive done-bit fence, 2 posted-write flush
 extern "C" int q36_set_start_guard_us(uint64_t us) {
     if (us > 1000) { error = "Invalid start guard"; return -1; }
     q36_start_guard_us = us;
@@ -199,6 +201,8 @@ static int DDR_Write_bin(HANDLE&, const char*, uint64_t, uint64_t) {
 #include "../generated_gdn_km/bindings_gdn_km.h"
 #include "../generated_fa/bindings_fa.h"
 #include "../generated_fa_offload/bindings_fa_offload.h"
+#include "../generated_fa_cumulative/bindings_fa_cumulative.h"
+#include "../generated_moe_merge/bindings_moe_merge.h"
 #include "../generated_ln/bindings_ln.h"
 #include "../generated_mtp/bindings_mtp.h"
 
@@ -240,4 +244,6 @@ extern "C" int q36_graph(HANDLE h, int graph, const uint64_t* parameters,
 #include "c_numeric_api.inc"
 #include "fa_io.inc"
 #include "fa_offload_io.inc"
+#include "fa_cumulative_io.inc"
+#include "moe_merge_io.inc"
 #include "ln_io.inc"

@@ -143,3 +143,16 @@ OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/compare_fa_offload.py 
 主机契约：python3 -I tests/test_fa_offload.py；Compiler独立重建：python3 -I ../Qwen3.6-35B-A3B-Compiler/tests/test_fa_offload_standalone.py
 实测：norm/rope/gate相对L2 0.0059/0.0005/0.0039；offload-vs-主机精度路径每步≈0.00389；64token长生成两臂24个ID/EOS/text完全一致，decode 1.193vs1.322TPS、prefill 1.157vs1.209TPS；短对话decode 1.128vs1.278TPS、prefill 1.027vs1.119TPS（本机CPU较强，NPU化反而略慢，价值在低配板卡减少host算术）。
 仍RESEARCH_ONLY、production_promoted=false、累积KV cache gap不变；部署必须带generated_fa_offload/与新runtime源；未commit/push。
+
+对齐第十三次（新增未提交）：flush 启动栅栏设为默认（与工程5零空等启动节奏对齐，fixed/100us为回退）。
+工程5是QDMA+AUX(R65-67合写/R73启动/R64完成栅栏)，没有同名flush开关也没有每次start固定100us；本工程flush是MMIO读回作posted-write栅栏的架构对齐候选。
+preflight：OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/probe_start_fence.py --launches 200 --output evidence/my_start_fence.json
+回退：--start-guard-mode fixed（此时--start-guard-us才生效）；--gdn-fast-start变为兼容说明。
+同条件长生成fixed/100us decode1.322/prefill1.209 -> flush默认 decode1.754/prefill1.457 TPS，24ID/EOS/text逐位一致。
+验收命令（新默认 + 第5项MoE合并）：
+QWEN3_LN_CPU_LAYERS=30 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/generate.py --no-mtp --backend fpga --moe-npu-merge --moe-backend batch --moe-prefill-groups --expert-slots 86 --fpga-wait-seconds 120 --prompt '你好，请用一句话介绍自己。' --max-new-tokens 64 --output runs/my_wave13
+关闭对照去掉--moe-npu-merge（本轮实测decode1.754/prefill1.457，文本末字'！'；合并路径1.498/1.440，末字'。'）。
+同板A/B：python3 -I tools/compare_moe_merge.py --output evidence/my_moe_merge_ab.json；主机契约python3 -I tests/test_alignment_wave13.py。
+第3项核对：最大边界conv→SiLU在c-full-stage/c-k-narrow已是单图融合，再串一层实验A/B FAIL已撤回；剩余边界需dlavm layout算子（reshape/split在infer_type报错）。
+第4项候选：generated_fa_cumulative新图(6步、host管理cache权重)+tools/compare_fa_cumulative.py，5种布局step0即失败，proven=false；旧图preload诊断tools/probe_fa_cache_layout.py亦未证明。RESEARCH_ONLY、无CLI开关、默认不变。
+部署需带generated_fa_cumulative/、generated_moe_merge/与新runtime源；详情WAVE13_ALIGNMENT.md；未commit/push。

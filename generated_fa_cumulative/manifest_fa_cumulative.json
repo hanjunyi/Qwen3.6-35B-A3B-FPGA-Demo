@@ -1,0 +1,212 @@
+{
+  "created_by": "hanjunyi",
+  "schema": "q36-fa-cumulative-v1",
+  "pipeline": "adr -> infer_type -> backend.build -> get_source",
+  "status": "RESEARCH_ONLY",
+  "production_promoted": false,
+  "graph": {
+    "name": "q36_fa_cumulative",
+    "header": "q36_fa_cumulative.h",
+    "sha256": "53c54a1291cf46aa34af2ba65a8cf8eeda680a6e1de54be5c43faeaf8683f7a0",
+    "inputs": [
+      {
+        "name": "q0",
+        "symbol": "hbm0",
+        "offset": 0,
+        "shape": [
+          16,
+          "token",
+          128
+        ],
+        "address": 0,
+        "bytes_per_port": 262144
+      },
+      {
+        "name": "q1",
+        "symbol": "hbm1",
+        "offset": 0,
+        "shape": [
+          2,
+          "(token + last_token)",
+          128
+        ],
+        "address": 262144,
+        "bytes_per_port": 131072
+      },
+      {
+        "name": "kc0",
+        "symbol": "hbm2",
+        "offset": 0,
+        "shape": [
+          16,
+          "token",
+          128
+        ],
+        "address": 393216,
+        "bytes_per_port": 262144
+      },
+      {
+        "name": "kc1",
+        "symbol": "hbm3",
+        "offset": 0,
+        "shape": [
+          2,
+          "(token + last_token)",
+          128
+        ],
+        "address": 655360,
+        "bytes_per_port": 131072
+      },
+      {
+        "name": "vc0",
+        "symbol": "hbm4",
+        "offset": 0,
+        "shape": [
+          2,
+          "(token + last_token)",
+          128
+        ],
+        "address": 786432,
+        "bytes_per_port": 131072
+      },
+      {
+        "name": "vc1",
+        "symbol": "hbm5",
+        "offset": 0,
+        "shape": [
+          2,
+          "(token + last_token)",
+          128
+        ],
+        "address": 917504,
+        "bytes_per_port": 131072
+      }
+    ],
+    "outputs": [
+      {
+        "name": "context0",
+        "symbol": "runtime3",
+        "offset": 0,
+        "shape": [
+          16,
+          "token",
+          128
+        ],
+        "address": 260046848,
+        "bytes_per_port": 262144
+      },
+      {
+        "name": "context1",
+        "symbol": "runtime4",
+        "offset": 0,
+        "shape": [
+          16,
+          "token",
+          128
+        ],
+        "address": 260308992,
+        "bytes_per_port": 262144
+      }
+    ],
+    "parameters": [],
+    "storage": {
+      "hbm0": {
+        "address": 0,
+        "bytes_per_port": 262144
+      },
+      "hbm1": {
+        "address": 262144,
+        "bytes_per_port": 131072
+      },
+      "hbm2": {
+        "address": 393216,
+        "bytes_per_port": 262144
+      },
+      "hbm3": {
+        "address": 655360,
+        "bytes_per_port": 131072
+      },
+      "hbm4": {
+        "address": 786432,
+        "bytes_per_port": 131072
+      },
+      "hbm5": {
+        "address": 917504,
+        "bytes_per_port": 131072
+      },
+      "runtime0": {
+        "address": 234881024,
+        "bytes_per_port": 8388608
+      },
+      "runtime1": {
+        "address": 243269632,
+        "bytes_per_port": 8388608
+      },
+      "runtime2": {
+        "address": 251658240,
+        "bytes_per_port": 8388608
+      },
+      "runtime3": {
+        "address": 260046848,
+        "bytes_per_port": 262144
+      },
+      "runtime4": {
+        "address": 260308992,
+        "bytes_per_port": 262144
+      }
+    },
+    "symbolic": [
+      "token",
+      "last_token"
+    ]
+  },
+  "symbolic_params": [
+    "token",
+    "last_token"
+  ],
+  "operator_chain": [
+    "mvm_f16xf16(w_trp=True)(x2)",
+    "add",
+    "softmax(mask=True)",
+    "mvm_f16xf16(x2)"
+  ],
+  "heads": {
+    "query_heads": 16,
+    "kv_heads": 2,
+    "head_dim": 256,
+    "subhead_dim": 128,
+    "max_token": 2048
+  },
+  "storage_symbols": {
+    "hbm": [
+      "hbm0",
+      "hbm1",
+      "hbm2",
+      "hbm3",
+      "hbm4",
+      "hbm5"
+    ],
+    "runtime": [
+      "runtime0",
+      "runtime1",
+      "runtime2",
+      "runtime3",
+      "runtime4"
+    ]
+  },
+  "cache": {
+    "host_managed": true,
+    "planes": 4,
+    "shape": [
+      2,
+      2048,
+      128
+    ],
+    "layout": "OHBM mvm_f16xf16 weight strides (WT_HEAD_STRIDE=16384, 128 B/port/dim)"
+  },
+  "limitations": [
+    "no generated cache write steps; host owns cumulative cache planes",
+    "all storage addresses supplied by the Demo bridge",
+    "requires same-board bit-exactness before any default change"
+  ]
+}

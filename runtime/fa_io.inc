@@ -75,3 +75,19 @@ extern "C" int q36_fa_probe(HANDLE h,void* opaque,int layer,int step,int token,i
         return 0;
     }catch(const std::exception& e){error=e.what();return -1;}
 }
+
+// Host-managed cumulative cache weight plane (item 4 diagnostic). Uploads a
+// complete cache plane for one of the four generated cache storages before the
+// generated kcache2hbm/vcache2hbm steps overwrite the current position.
+extern "C" int q36_fa_cache_preload(HANDLE h,void* opaque,int layer,int slot,
+    const float* plane,int channels) {
+    try {
+        if(!h||!opaque||!plane||slot<0||slot>=4||channels<=0||channels>524288)
+            throw std::runtime_error("Invalid cumulative cache preload");
+        auto& io=*static_cast<Q36NativeIO*>(opaque);
+        Q36ActiveDevice active(h);
+        uint64_t cache=FA_KV_BASE+uint64_t(layer/4)*FA_KV_LAYER_STRIDE+uint64_t(slot)*0x8000;
+        q36_upload_feature(io,plane,channels,cache);
+        return 0;
+    }catch(const std::exception& e){error=e.what();return -1;}
+}

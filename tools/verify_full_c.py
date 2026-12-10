@@ -41,7 +41,7 @@ def main():
         for name in ['test_c_full_contract.py','test_c1_contract.py','test_c_validation.py','test_c_state_reset.py',
                      'test_cache_capacity.py','test_cpp_math.py','test_cpu_math.py','test_layout.py','test_expert_policy.py',
                      'test_moe_runtime.py','test_performance.py','test_native_half.py','test_fpga_lock.py','test_gdn_kn.py','test_gdn_kn_pack.py','test_gdn_zero_padding.py','test_gdn_km.py',
-                     'test_compiled_schedule.py','test_act_table.py','test_fa_device.py','test_fa_offload.py','test_ln_switch.py','test_deployment.py']:
+                     'test_compiled_schedule.py','test_act_table.py','test_fa_device.py','test_fa_offload.py','test_alignment_wave13.py','test_ln_switch.py','test_deployment.py']:
             run(name[:-3],[sys.executable,'-I',str(ROOT/'tests'/name)],'unit')
         if not args.skip_board:
             board_steps=[

@@ -22,6 +22,8 @@ def main():
     p.add_argument('--backend',choices=['cpu','fpga'],default='fpga')
     p.add_argument('--ln-cpu-layers',type=int,default=None,
                    help='QWEN3_LN_CPU_LAYERS: -1 (default/env) = all LN on NPU; N>=0 keeps decoder layers 0..N LN on CPU')
+    p.add_argument('--moe-npu-merge',action=argparse.BooleanOptionalAction,default=False,
+                   help='NPU residual/gate merge graph (default: host sigmoid/mul/add)')
     p.add_argument('--fa-npu-offload',action=argparse.BooleanOptionalAction,default=False,
                    help='NPU Q/K RMSNorm, partial-RoPE64 and sigmoid output gate (default: host precision path)')
     p.add_argument('--attention-backend',choices=['cpu','device'],default='device',
@@ -57,8 +59,8 @@ def main():
                    help='Diagnostic: disable session zero padding and narrow feature port transfers')
     p.add_argument('--start-guard-us',type=int,default=100,
                    help='Diagnostic start handshake guard in us; default100 is the validated setting')
-    p.add_argument('--start-guard-mode',choices=['fixed','adaptive','flush'],default='fixed',
-                   help='Diagnostic: fixed100us guard (validated default) or alternative start fence')
+    p.add_argument('--start-guard-mode',choices=['fixed','adaptive','flush'],default='flush',
+                   help='Start fence: flush posted-write readback (default, engineering5-like); fixed=100us fallback; adaptive=diagnostic')
     p.add_argument('--gdn-fast-start',action='store_true',
                    help='Diagnostic fast GDN start: flush posted-write fence instead of fixed100us wait; default unchanged')
     p.add_argument('--debug-clear',action='store_true',help='Clear all outputs before execution (diagnostic only)')
@@ -69,6 +71,12 @@ def main():
     ln_cpu_layers=parse_ln_cpu_layers(args.ln_cpu_layers)
     if args.attention_backend=='device' and (args.backend!='fpga' or args.python_io):
         raise ValueError('NPU attention requires FPGA native I/O')
+    if args.moe_npu_merge and (args.backend!='fpga' or args.python_io):
+        raise ValueError('--moe-npu-merge requires FPGA native I/O')
+    if args.moe_npu_merge:
+        from runtime.moe_merge import verify_moe_merge_manifest
+        verify_moe_merge_manifest()
+        print('MoE NPU merge: EXPERIMENTAL sigmoid/residual path; default host merge unchanged',flush=True)
     if args.fa_npu_offload:
         if args.attention_backend!='device':
             raise ValueError('--fa-npu-offload requires --attention-backend device')
@@ -77,8 +85,8 @@ def main():
         print('FA NPU arithmetic offload: EXPERIMENTAL (norm/rope/gate on generated graphs); '
               'default host precision path unchanged',flush=True)
     if not 0<=args.start_guard_us<=1000:raise ValueError('--start-guard-us must be0..1000')
-    if args.gdn_fast_start and args.start_guard_mode!='fixed':
-        raise ValueError('--gdn-fast-start cannot be combined with an explicit --start-guard-mode')
+    if args.gdn_fast_start and args.start_guard_mode not in ('flush','fixed'):
+        raise ValueError('--gdn-fast-start requires flush (or the fixed fallback), not an adaptive fence')
     effective_mode='flush' if args.gdn_fast_start else args.start_guard_mode
     if (args.gdn_kn_expand_burst or args.gdn_kn_expand_mvm_burst) and args.gdn_backend not in ('c-k-narrow','c-k-multihead'):
         raise ValueError('--gdn-kn-expand-*-burst requires a K-narrow GDN backend')
@@ -177,12 +185,14 @@ def main():
             board.set_start_guard_us(args.start_guard_us)
             board.set_start_guard_mode(effective_mode)
             if args.gdn_fast_start:
-                print('DIAGNOSTIC GDN FAST START: flush posted-write fence; '
-                      'default fixed100us unchanged, not production promoted',flush=True)
+                print('--gdn-fast-start is now the default flush start fence; '
+                      'use --start-guard-mode fixed for the 100us fallback',flush=True)
             if effective_mode=='adaptive':
                 print('DIAGNOSTIC: adaptive done-bit start fence (default is fixed100us)',flush=True)
-            if args.start_guard_us!=100:
-                print(f'DIAGNOSTIC: start guard {args.start_guard_us}us (validated default100us)',flush=True)
+            if args.start_guard_us!=100 and effective_mode=='fixed':
+                print(f'DIAGNOSTIC: start guard {args.start_guard_us}us (fixed fallback default100us)',flush=True)
+            if effective_mode=='fixed' and not args.gdn_fast_start:
+                print('START FENCE: fixed100us fallback (default is flush posted-write readback)',flush=True)
             if args.gdn_zero_narrow_off:
                 print('DIAGNOSTIC: session zero padding / narrow feature ports disabled',flush=True)
             if args.gdn_backend in ('c-k-narrow','c-k-multihead'):
@@ -205,11 +215,12 @@ def main():
                                     'control_device':board.control_device,
                                     'attention_backend':args.attention_backend,
                                     'fa_npu_offload':args.fa_npu_offload,
+                                    'moe_npu_merge':args.moe_npu_merge,
                                     'ln_cpu_layers':ln_cpu_layers}
             print(f'HBM CACHE: {args.expert_slots}/{provider.max_slots} slots/layer, policy={args.cache_policy}, shared experts resident',flush=True)
             report['hbm_layout']=provider.layout
         else:provider=CPULinear(assets)
-        model=Decoder(assets,provider,fused_experts=args.fused_experts,gdn_backend=args.gdn_backend,moe_backend=args.moe_backend,moe_prefill_groups=args.moe_prefill_groups,attention_backend=args.attention_backend,ln_cpu_layers=ln_cpu_layers,fa_offload=args.fa_npu_offload)
+        model=Decoder(assets,provider,fused_experts=args.fused_experts,gdn_backend=args.gdn_backend,moe_backend=args.moe_backend,moe_prefill_groups=args.moe_prefill_groups,attention_backend=args.attention_backend,ln_cpu_layers=ln_cpu_layers,fa_offload=args.fa_npu_offload,moe_merge=args.moe_npu_merge)
         if args.gdn_backend in ('c-full','c-hybrid','c-full-stage','c-hybrid-stage','c-k-narrow','c-k-multihead'):
             report['gdn_state_layout']={'base':0x0f000000,'layer_stride':0x42000,'layers':40,
                                         'heads':32,'banks':2,'dtype':'FP16','state_scale':1024.,

@@ -1,0 +1,151 @@
+{
+  "created_by": "hanjunyi",
+  "schema": "q36-moe-merge-v1",
+  "pipeline": "adr -> infer_type -> backend.build -> get_source",
+  "status": "RESEARCH_ONLY",
+  "production_promoted": false,
+  "graph": {
+    "name": "q36_moe_merge",
+    "header": "q36_moe_merge.h",
+    "sha256": "0651cabb55b6162e9e5b71aa61e75cda2ab786e51a9687eda3c663d8c7ab6718",
+    "inputs": [
+      {
+        "name": "hidden",
+        "symbol": "hbm0",
+        "offset": 0,
+        "shape": [
+          1,
+          1,
+          2048
+        ],
+        "address": 0,
+        "bytes_per_port": 128
+      },
+      {
+        "name": "routed",
+        "symbol": "hbm1",
+        "offset": 0,
+        "shape": [
+          1,
+          1,
+          2048
+        ],
+        "address": 128,
+        "bytes_per_port": 128
+      },
+      {
+        "name": "shared",
+        "symbol": "hbm2",
+        "offset": 0,
+        "shape": [
+          1,
+          1,
+          2048
+        ],
+        "address": 256,
+        "bytes_per_port": 128
+      },
+      {
+        "name": "scalar",
+        "symbol": "hbm3",
+        "offset": 0,
+        "shape": [
+          1,
+          1,
+          2048
+        ],
+        "address": 384,
+        "bytes_per_port": 128
+      }
+    ],
+    "outputs": [
+      {
+        "name": "output",
+        "symbol": "runtime1",
+        "offset": 0,
+        "shape": [
+          1,
+          1,
+          2048
+        ],
+        "address": 234881152,
+        "bytes_per_port": 128
+      }
+    ],
+    "parameters": [
+      {
+        "name": "sigmoid",
+        "symbol": "hbm4",
+        "offset": 0,
+        "shape": [
+          1536
+        ],
+        "address": 512,
+        "bytes_per_port": 128
+      }
+    ],
+    "storage": {
+      "hbm0": {
+        "address": 0,
+        "bytes_per_port": 128
+      },
+      "hbm1": {
+        "address": 128,
+        "bytes_per_port": 128
+      },
+      "hbm2": {
+        "address": 256,
+        "bytes_per_port": 128
+      },
+      "hbm3": {
+        "address": 384,
+        "bytes_per_port": 128
+      },
+      "hbm4": {
+        "address": 512,
+        "bytes_per_port": 128
+      },
+      "runtime0": {
+        "address": 234881024,
+        "bytes_per_port": 128
+      },
+      "runtime1": {
+        "address": 234881152,
+        "bytes_per_port": 128
+      },
+      "runtime2": {
+        "address": 234881280,
+        "bytes_per_port": 128
+      }
+    }
+  },
+  "operator_chain": [
+    "elementwise add",
+    "activate(sigmoid)",
+    "elementwise mul",
+    "elementwise add"
+  ],
+  "heads": {
+    "channels": 2048,
+    "sigmoid_table_bytes": 128
+  },
+  "storage_symbols": {
+    "hbm": [
+      "hbm0",
+      "hbm1",
+      "hbm2",
+      "hbm3",
+      "hbm4"
+    ],
+    "runtime": [
+      "runtime0",
+      "runtime1",
+      "runtime2"
+    ]
+  },
+  "limitations": [
+    "sigmoid is the 16-segment ACT table, not FP32 sigmoid",
+    "scalar input is a host broadcast of one value to 2048 channels",
+    "all storage addresses supplied by the Demo bridge"
+  ]
+}

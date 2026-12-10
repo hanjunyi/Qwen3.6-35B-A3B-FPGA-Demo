@@ -15,13 +15,20 @@ ROOT=Path(__file__).resolve().parents[1]
 
 
 class Decoder:
-    def __init__(self,assets,linear,layers=None,max_tokens=2048,fused_experts=False,gdn_backend='numpy',moe_backend='serial',moe_prefill_groups=False,attention_backend='cpu',ln_cpu_layers=None,fa_offload=False):
+    def __init__(self,assets,linear,layers=None,max_tokens=2048,fused_experts=False,gdn_backend='numpy',moe_backend='serial',moe_prefill_groups=False,attention_backend='cpu',ln_cpu_layers=None,fa_offload=False,moe_merge=False):
         self.assets,self.linear=assets,linear;self.fused_experts=fused_experts
         if attention_backend not in ('cpu','device'):raise ValueError('Unsupported attention backend')
         if attention_backend=='device' and (not hasattr(linear,'board') or not hasattr(linear,'_weight')):
             raise ValueError('NPU attention requires native FPGA provider')
         self.attention_backend=attention_backend
         self.fa_offload=bool(fa_offload)
+        self.moe_merge=bool(moe_merge)
+        self.merge=None
+        if self.moe_merge:
+            if not hasattr(linear,'board'):raise ValueError('NPU MoE merge requires FPGA native I/O')
+            from runtime.moe_merge import MoeMerge,verify_moe_merge_manifest
+            verify_moe_merge_manifest()
+            self.merge=MoeMerge(linear.board)
         if self.fa_offload and attention_backend!='device':
             raise ValueError('FA NPU arithmetic offload requires --attention-backend device')
         self.offload=None
@@ -170,7 +177,8 @@ class Decoder:
             for expert,weight in zip(ids,weights):routed+=self.expert(normalized,p+f'.mlp.experts.{expert}')*weight
             shared=self.expert(normalized,p+'.mlp.shared_expert')
         scalar=self.assets.dequant(p+'.mlp.shared_expert_gate',2048,1)[0]@normalized.astype(np.float32)
-        output=(hidden+routed+shared*sigmoid(scalar)).astype(np.float16).astype(np.float32)
+        output=(self.merge.apply(hidden,routed,shared,scalar) if self.merge is not None else
+                (hidden+routed+shared*sigmoid(scalar)).astype(np.float16).astype(np.float32))
         self.stats['moe_total_s']=self.stats.get('moe_total_s',0.)+time.perf_counter()-moe_started
         return output
 

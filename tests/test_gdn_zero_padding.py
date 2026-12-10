@@ -44,7 +44,7 @@ class ZeroPaddingContracts(unittest.TestCase):
         for text in ['q36_set_start_guard_us', 'q36_start_guard_us = 100',
                      'std::chrono::microseconds(q36_start_guard_us)',
                      'q36_set_start_guard_mode', 'q36_wait_done_clear',
-                     'q36_start_guard_mode = 0']:
+                     'q36_start_guard_mode = 2']:
             self.assertIn(text, hal)
         for text in ['def zero_padding_stats', 'def set_zero_narrow', 'def set_start_guard_us',
                      'def set_start_guard_mode']:
@@ -56,6 +56,7 @@ class ZeroPaddingContracts(unittest.TestCase):
         self.assertIn("'gdn_fast_start':args.gdn_fast_start", cli)
         self.assertIn("board.set_start_guard_mode(effective_mode)", cli)
         self.assertIn("effective_mode='flush' if args.gdn_fast_start else args.start_guard_mode", cli)
+        self.assertIn("choices=['fixed','adaptive','flush'],default='flush'", cli)
         guard = (ROOT / 'tools/compare_start_guard.py').read_text()
         self.assertIn("choices=['fixed','adaptive','flush']", guard)
         self.assertIn("board.set_start_guard_mode('fixed')", guard)
