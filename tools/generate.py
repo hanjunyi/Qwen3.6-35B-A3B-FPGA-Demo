@@ -324,6 +324,7 @@ def main():
         report['gdn_tickets']=model.ticket_report()
         if board:
             report['board_stats']=board.stats;report['expert_cache_stats']=provider.cache.stats;report['expert_store_stats']=provider.cache.store.stats
+            report['io_breakdown']=board.io_breakdown()
             report['zero_padding']=board.zero_padding_stats()
             (output/'expert_cache.json').write_text(json.dumps({'created_by':'hanjunyi','events':provider.cache.events},indent=2)+'\n')
         if args.fa_npu_offload and model.offload is not None:

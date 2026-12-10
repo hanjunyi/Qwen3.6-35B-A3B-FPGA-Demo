@@ -32,6 +32,8 @@ class FPGA:
         self.lib.q36_io_open.restype=C.c_void_p
         self.lib.q36_io_close.argtypes=[C.c_void_p]
         self.lib.q36_io_stats.argtypes=[C.c_void_p,C.POINTER(C.c_uint64),C.POINTER(C.c_double)]
+        self.lib.q36_io_breakdown.argtypes=[C.c_void_p,C.POINTER(C.c_uint64),C.POINTER(C.c_double)]
+        self.lib.q36_io_breakdown.restype=None
         self.lib.q36_kn_stats.argtypes=[C.c_void_p,C.POINTER(C.c_uint64)]
         self.lib.q36_kn_stats.restype=None
         self.lib.q36_kn_set_witness.argtypes=[C.c_void_p,C.c_int]
@@ -201,7 +203,11 @@ class FPGA:
                 raise ValueError('Direct DMA exceeds HBM')
             tick = time.perf_counter()
             got = self.c.pwrite(self.h2c, C.c_void_p(data.ctypes.data), data.nbytes, address)
-            self.stats['dma_s'] += time.perf_counter() - tick
+            elapsed = time.perf_counter() - tick
+            self.stats['dma_s'] += elapsed
+            self.stats['expert_upload_s'] = self.stats.get('expert_upload_s',0.) + elapsed
+            self.stats['expert_upload_calls'] = self.stats.get('expert_upload_calls',0) + 1
+            self.stats['expert_upload_bytes'] = self.stats.get('expert_upload_bytes',0) + data.nbytes
             if got != data.nbytes:
                 self.poisoned = True
                 raise IOError('Expert direct DMA short transfer')
@@ -248,6 +254,19 @@ class FPGA:
                     ('dma_s',times[0]-before[2]),('mvm_s',times[1]-before[3])]:self.stats[k]+=v
         if rc:self.poisoned=True;raise RuntimeError(self.lib.q36_error().decode())
 
+    def io_breakdown(self):
+        """DMA time split by source; expert uploads are timed in Python (pwrite)."""
+        if not self.io_handle:return {}
+        counts=(C.c_uint64*8)();seconds=(C.c_double*4)()
+        self.lib.q36_io_breakdown(self.io_handle,counts,seconds)
+        names=('other','feature_upload','result_read','scratch')
+        out={name:{'calls':int(counts[2*i]),'bytes':int(counts[2*i+1]),'seconds':float(seconds[i])}
+             for i,name in enumerate(names)}
+        out['expert_upload']={'calls':self.stats.get('expert_upload_calls',0),
+                             'bytes':self.stats.get('expert_upload_bytes',0),
+                             'seconds':self.stats.get('expert_upload_s',0.)}
+        out['total_dma_seconds']=self.stats.get('dma_s',0.)
+        return out
     def kn_stats(self):
         if not self.io_handle:return {}
         values=(C.c_uint64*8)()
@@ -312,21 +331,6 @@ class FPGA:
     def set_mvm_burst(self,enabled):
         """Diagnostic A/B: coalesced MVM CSR writes vs exact 33x CSB_Write expansion."""
         rc=self.lib.q36_set_mvm_burst(int(enabled))
-        if rc:
-            self.poisoned=True
-            raise RuntimeError(self.lib.q36_error().decode())
-
-    def zero_padding_stats(self):
-        if not self.io_handle:return {}
-        values=(C.c_uint64*7)()
-        self.lib.q36_zero_stats(self.io_handle,values)
-        keys=('cold_inits','skipped_writes','skipped_reads','witness_failures','ready_windows','windows','narrow_read_skips')
-        return dict(zip(keys,map(int,values)))
-
-    def set_zero_narrow(self,enabled):
-        """Diagnostic A/B: session zero padding + narrow ports vs original 32-port form."""
-        if not self.io_handle:return
-        rc=self.lib.q36_set_zero_narrow(self.io_handle,int(enabled))
         if rc:
             self.poisoned=True
             raise RuntimeError(self.lib.q36_error().decode())

@@ -29,6 +29,11 @@ struct Q36NativeIO {
     uint64_t zero_cold_inits=0,zero_skipped_writes=0,zero_skipped_reads=0,zero_witness_failures=0;
     uint64_t narrow_read_skips=0; // Padding-only result ports not read back.
     double dma_seconds=0, exec_seconds=0;
+    // Per-category DMA accounting for the expert I/O profile (diagnostic).
+    enum : int { IO_OTHER=0, IO_FEATURE_UP=1, IO_RESULT_READ=2, IO_SCRATCH=3, IO_CATEGORIES=4 };
+    int io_tag=IO_OTHER;
+    uint64_t tag_calls[IO_CATEGORIES]={}, tag_bytes[IO_CATEGORIES]={};
+    double tag_seconds[IO_CATEGORIES]={};
     ~Q36NativeIO() { if(h2c>=0)close(h2c); if(c2h>=0)close(c2h); free(buffer); }
     void reserve(size_t n) {
         if(capacity>=n+4096)return;
@@ -50,7 +55,9 @@ struct Q36NativeIO {
         reserve(n);auto started=std::chrono::steady_clock::now();
         void* p=buffer+(address&4095);
         ssize_t count=write?pwrite(h2c,p,n,address):pread(c2h,p,n,address);
-        dma_seconds+=std::chrono::duration<double>(std::chrono::steady_clock::now()-started).count();
+        double elapsed=std::chrono::duration<double>(std::chrono::steady_clock::now()-started).count();
+        dma_seconds+=elapsed;
+        ++tag_calls[io_tag];tag_bytes[io_tag]+=n;tag_seconds[io_tag]+=elapsed;
         if(count!=ssize_t(n))throw std::runtime_error("native DMA short transfer");
         ++calls;bytes+=n;
     }
@@ -59,10 +66,17 @@ struct Q36NativeIO {
         reserve(buffer_offset+n+4096);auto started=std::chrono::steady_clock::now();
         void* p=buffer+buffer_offset;
         ssize_t count=write?pwrite(h2c,p,n,address):pread(c2h,p,n,address);
-        dma_seconds+=std::chrono::duration<double>(std::chrono::steady_clock::now()-started).count();
+        double elapsed=std::chrono::duration<double>(std::chrono::steady_clock::now()-started).count();
+        dma_seconds+=elapsed;
+        ++tag_calls[io_tag];tag_bytes[io_tag]+=n;tag_seconds[io_tag]+=elapsed;
         if(count!=ssize_t(n))throw std::runtime_error("native DMA short transfer_at");
         ++calls;bytes+=n;
     }
+};
+struct Q36IOTag {
+    Q36NativeIO& io;int previous;
+    Q36IOTag(Q36NativeIO& ref,int tag):io(ref),previous(ref.io_tag){io.io_tag=tag;}
+    ~Q36IOTag(){io.io_tag=previous;}
 };
 static int q36_active_ports(int channels) {
     if(channels<=0)return 0;
@@ -128,6 +142,7 @@ extern "C" void q36_test_half_unpack(const uint16_t* x,float* out,size_t n) {
     for(size_t i=0;i<n;++i)out[i]=q36_float(x[i]);
 }
 static void q36_upload_feature(Q36NativeIO& io,const float* x,int channels,uint64_t local) {
+    Q36IOTag tag(io,Q36NativeIO::IO_FEATURE_UP);
     const size_t groups=(channels+511)/512,n=groups*32;
     int ports=32;
     if(io.zero_narrow_enabled){
@@ -145,6 +160,7 @@ static void q36_upload_feature(Q36NativeIO& io,const float* x,int channels,uint6
     }
 }
 static void q36_receive_feature(Q36NativeIO& io,float* x,int channels,uint64_t local) {
+    Q36IOTag tag(io,Q36NativeIO::IO_RESULT_READ);
     const size_t groups=(channels+511)/512,n=groups*32;
     int ports=io.zero_narrow_enabled?q36_active_ports(channels):32;
     io.zero_skipped_reads+=32-ports;
@@ -171,6 +187,12 @@ extern "C" void q36_io_close(void* p) { delete static_cast<Q36NativeIO*>(p); }
 extern "C" void q36_io_stats(void* p,uint64_t* counts,double* seconds) {
     auto& io=*static_cast<Q36NativeIO*>(p);counts[0]=io.calls;counts[1]=io.bytes;
     seconds[0]=io.dma_seconds;seconds[1]=io.exec_seconds;
+}
+extern "C" void q36_io_breakdown(void* p,uint64_t* counts,double* seconds) {
+    auto& io=*static_cast<Q36NativeIO*>(p);
+    for(int i=0;i<Q36NativeIO::IO_CATEGORIES;++i) {
+        counts[2*i]=io.tag_calls[i];counts[2*i+1]=io.tag_bytes[i];seconds[i]=io.tag_seconds[i];
+    }
 }
 extern "C" void q36_kn_stats(void* p,uint64_t* counts) {
     auto& io=*static_cast<Q36NativeIO*>(p);

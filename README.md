@@ -118,6 +118,10 @@ OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/compare_gdn_dialogs.py
 
 `QWEN3_LN_CPU_LAYERS` 默认 -1：负数表示全部 LN 走 NPU；`N>=0` 表示 decoder 层 0..N 的 LN0/LNQ/LNK/LN1 留 CPU，其余走 NPU；也可用 `--ln-cpu-layers`。Compiler 生成三张 NPU LN 图并 export 到 `generated_ln/`，Demo 的 `runtime/ln.py` + `runtime/ln_io.inc` 负责权重打包与按层选择；主机契约/回归 PASS。板级效果待板卡恢复后验证；详见 **FULL_ATTENTION_NPU_ALIGNMENT.md**。
 
+## 专家 I/O 分类计时（新增未提交）
+
+`run.json` 增 `io_breakdown`，`tools/profile_expert_io.py` 输出 DMA 分类耗时；实测瓶颈为专家记录 H2C 8.001s(42.1%) 与小 DMA 调用开销(约50%)，SSD preadv 仅 0.549s。小 DMA 合批方案经三次同板 A/B 失败后已撤回。详见 **WAVE19_EXPERT_IO.md**。
+
 ## MoE 对齐第十七次（新增未提交）
 
 逐槽缓存校验（`--expert-cache-verify-limit`、`tools/verify_expert_cache.py`）、NPU ACT/MUL 图（`--moe-npu-act`，30b `ops->act`/`elem_mul` 类比）、merge 图改 host 精确 sigmoid 广播并覆盖 prefill（`--moe-npu-merge`）。三条实验路径默认关闭、板级 A/B 与长生成 ID/text 均与默认基线一致；核对结论：30b 的 top8 选择也在 host，跨 block 常驻/FAST_MoE 依赖 per-slot 静态地址计划不做。详见 **WAVE17_MOE_ALIGNMENT.md**。

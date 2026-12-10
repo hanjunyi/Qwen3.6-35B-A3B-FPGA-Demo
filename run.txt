@@ -194,3 +194,9 @@ QWEN3_LN_CPU_LAYERS=30 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools
 板级：python3 -I tools/verify_expert_cache.py --output evidence/my_cache_verify.json；python3 -I tools/compare_moe_act.py --output evidence/my_moe_act.json；python3 -I tools/compare_moe_merge.py --output evidence/my_merge.json
 实测长生成默认 decode1.909/prefill1.665 TPS，ACT 1.705/1.561，merge 1.602/1.424（本机CPU强，实验路径更慢，价值在低配板减少host算术）。
 30b routing/top8与跨block常驻数据流核对结论见WAVE17_MOE_ALIGNMENT.md；全套回归/tmp/vkn_wave17/SUMMARY.json PASS；未commit/push。
+
+第十九次（新增未提交）：专家I/O分类计时；小DMA合批三次同板A/B失败后撤回。
+run.json增io_breakdown，工具python3 -I tools/profile_expert_io.py --runs <run.json> --output evidence/my_io.json。
+基线分解(dma_s19.004s)：expert_upload 8.001s/42.1%、feature_upload 3.674s、result_read 3.648s、other 2.106s；SSD preadv仅0.549s，瓶颈是专家H2C大块DMA与小DMA调用开销，不是流式SSD读。
+合批开关--expert-dma-coalesce与multi helper已撤回（生成图对hbm输入有隐含stride假设，紧凑/覆盖式合批使IDs分叉、字节放大）；契约tests/test_expert_io_wave19.py防回流。
+验收命令同2.019基线，全套回归/tmp/vkn_wave19/SUMMARY.json PASS；详情WAVE19_EXPERT_IO.md；未commit/push。
