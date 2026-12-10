@@ -195,3 +195,28 @@ F2W 的 `csb_burst` 已把130..145共16个CSR寄存器写合成一次 native 调
 | `evidence/gdn_mvm_burst_fast_v1` vs `gdn_mvm_expand_fast_v1` | 同 `--gdn-fast-start` 长生成，31 ID/EOS/text 相同，decode **1.401 vs 1.401 TPS**、prefill 1.266 vs 1.265、`mvm_s` 7.178 vs 7.178s、launches 425503 相同 |
 
 **诚实结论**：控制合写在功能上完全对齐（逐位一致、可展开回原形式），但在当前硬件上**没有可测速度收益** —— guard 去掉后每次 MVM 约51us 主要来自设备执行和 done 轮询，33次 host MMIO 写不是瓶颈。该合写默认开启（减少 host 调用与 fence），不作为提速宣传。主机回归 `evidence/gdn_align_host_v18/SUMMARY.json` PASS，默认设置与 `production_promoted=false` 不变，本波未commit/push。
+
+## 第十一波：ACT 表精度改进与误差归因结论（2026-12-09，未提交）
+
+上一轮明确"架构对齐但 CPU 严格精度门 FAIL"是 GDN 最实质的未完成项。本轮从 C-family 数值误差入手：
+
+- `runtime/c_activations.py` 增加 `_chebyshev_segment`（三点等波纹线性拟合）和 `_optimal_bounds`（等误差边界分配），`table(name, method)` 支持 `QWEN36_ACT_TABLE=secant|chebyshev|optimal`；**默认仍 secant**，硬件表格式（16 slope/intercept + 15边界 + 哨兵，128B）完全不变，首尾常量段不动。`tests/test_act_table.py` 覆盖格式/确定性/默认/环境开关/误差下降。
+- 主机侧 RMS：sigmoid 0.00207→0.00121（-41%）、softplus 0.00420→0.00202（-52%）、exp 0.00192→0.00092（-52%）；最大误差也降。`optimal` 边界扩展到±8后个别最大误差反而变大，不推广。
+
+板级 CPU 严格精度门（`compare_c1_layer.py --gdn-backend c-k-narrow --tokens 16`）：
+
+| 表 | hidden rel_l2 均值/最大 | state rel_l2 均值/最大 | state max_abs | routes 一致 |
+|---|---|---|---|---|
+| secant（基线 `gdn_zero_cpu_accuracy_v1`） | 0.02823 / 0.04961 | 0.02039 / 0.02721 | 0.9063 | 8/16 |
+| **chebyshev** | **0.02334** / 0.05438 | **0.01623** / 0.02665 | **0.4361** | 6/16 |
+| optimal | 0.04084 / 0.06210 | 0.01923 / 0.02660 | 1.1913 | 4/16 |
+
+三者**均 FAIL**（门槛 state<0.001）。chebyshev 让 hidden/state 均值误差降17~20%、state 最大绝对误差降52%，但 hidden 最大值与离散 routes 一致性略差；因此作为可选诊断表保留，**不改默认**。
+
+- 副作用核验：`QWEN36_ACT_TABLE=chebyshev` 下同板 `compare_gdn_kn.py` 8步仍 PASS（hidden/state逐位、launches相同）；`--gdn-fast-start` 长生成 31 个 ID/EOS 与 text 和基线完全一致，decode 1.396 vs 1.396 TPS、prefill 1.267 vs 1.265 —— 换表不改变已验证行为与速度。
+
+### 误差归因结论（重要）
+
+ACT 表改善约20%后，state 相对误差仍 1.6%（门槛 0.1%，差一个数量级），说明**16段 ACT 近似不是主导误差源**。结合 `C_DEVELOPMENT_LOG.md` 的"原A相对CPU四层约13%误差仍未解决"与 C-family 设计：INT4 量化权重、FP16 状态通路（固定1024缩放、无自适应rescale）、L2/gated norm 的 NPU 归约与分段 ACT 共同限定了精度；在现有 bitstream 的 FP16 数据通路下，CPU FP32 参考的 0.1% state 门槛**原理上不可达**，除非把状态算术搬回 host（等于退回方案A）或改硬件精度。这不是"软件搬运优化没做完"，而是硬件数值上限。
+
+因此除 AUX 外的 GDN 对齐可判定为**到硬件极限**：可移植的控制/CSR/调度项已闭环，剩余精度差距属于 bitstream/数值格式限制，不做阈值放宽、不用同板 exactness 冒充模型精度通过。`production_promoted=false` 不变，本波未commit/push。

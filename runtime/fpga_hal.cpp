@@ -197,6 +197,8 @@ static int DDR_Write_bin(HANDLE&, const char*, uint64_t, uint64_t) {
 #include "../generated_gdn_fast/bindings_gdn_fast.h"
 #include "../generated_gdn_kn/bindings_gdn_kn.h"
 #include "../generated_gdn_km/bindings_gdn_km.h"
+#include "../generated_fa/bindings_fa.h"
+#include "../generated_ln/bindings_ln.h"
 #include "../generated_mtp/bindings_mtp.h"
 
 extern "C" const char* q36_error() { return error.c_str(); }
@@ -235,3 +237,5 @@ extern "C" int q36_graph(HANDLE h, int graph, const uint64_t* parameters,
 #include "gdn_kn_io.inc"
 #include "gdn_km_io.inc"
 #include "c_numeric_api.inc"
+#include "fa_io.inc"
+#include "ln_io.inc"

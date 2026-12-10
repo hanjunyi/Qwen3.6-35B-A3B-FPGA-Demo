@@ -44,7 +44,7 @@ def main():
     run('build', [sys.executable, '-I', str(ROOT / 'tools/build.py')], 'build')
     for name in ['test_gdn_kn.py', 'test_gdn_kn_pack.py', 'test_gdn_zero_padding.py', 'test_c_full_contract.py', 'test_c_state_reset.py',
                  'test_c_validation.py', 'test_cpu_math.py', 'test_layout.py',
-                 'test_compiled_schedule.py', 'test_deployment.py']:
+                 'test_compiled_schedule.py', 'test_act_table.py','test_fa_device.py','test_ln_switch.py', 'test_deployment.py']:
         run(name[:-3], [sys.executable, '-I', str(ROOT / 'tests' / name)], 'unit')
     if not args.skip_board:
         board_steps = [

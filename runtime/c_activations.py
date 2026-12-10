@@ -7,6 +7,7 @@ were selected by discrete minimax search over the operating range. No external
 dependency and no learned parameters: the tables are reproducible from code.
 """
 import numpy as np
+import os
 
 
 def _sigmoid(x): return 1.0 / (1.0 + np.exp(-x))
@@ -28,7 +29,51 @@ EXP_BOUNDS = np.array([
 ], dtype=np.float64)
 
 
-def table(name):
+def _chebyshev_segment(f, left, right):
+    """Best max-error linear fit on [left,right] (three-point alternation)."""
+    mid = (left + right) / 2.0
+    matrix = np.array([[left, 1.0, -1.0], [mid, 1.0, 1.0], [right, 1.0, -1.0]])
+    target = np.array([f(left), f(mid), f(right)], dtype=np.float64)
+    slope, intercept, error = np.linalg.solve(matrix, target)
+    return float(slope), float(intercept), abs(float(error))
+
+
+def _optimal_bounds(f, low, high, count=15, grid=0.03125):
+    """Equal-error boundary allocation for the fixed fifteen-boundary format."""
+    candidates = np.arange(low + grid, high - grid / 2, grid, dtype=np.float64)
+
+    def finish(error):
+        edges = [low]
+        position = low
+        while len(edges) <= count and position < high - grid / 2:
+            nxt = high
+            for candidate in candidates:
+                if candidate <= position + grid / 2:
+                    continue
+                if _chebyshev_segment(f, position, candidate)[2] > error:
+                    nxt = candidate
+                    break
+            edges.append(nxt)
+            position = nxt
+        return edges
+    lo, hi = 1e-9, 1.0
+    for _ in range(48):
+        mid = (lo + hi) / 2.0
+        if finish(mid)[-1] >= high - grid / 2:
+            hi = mid
+        else:
+            lo = mid
+    edges = finish(hi * 1.000001)
+    interior = edges[1:count + 1]
+    if len(interior) != count:
+        raise ValueError('Could not allocate fifteen activation boundaries')
+    return np.asarray(interior, dtype=np.float64)
+
+
+def table(name, method=None):
+    method = method or os.environ.get('QWEN36_ACT_TABLE', 'secant')
+    if method not in ('secant', 'chebyshev', 'optimal'):
+        raise ValueError('Unknown activation table method: ' + str(method))
     # q36_c_activate and gated_norm multiply x by sigmoid(x) in the graph,
     # so SiLU uses the same primitive sigmoid table, not a separate SiLU LUT.
     if name == 'silu':
@@ -41,6 +86,9 @@ def table(name):
         f, bounds, low, high = _exp, EXP_BOUNDS, (0.0, 0.0), (0.0, 1.0)
     else:
         raise ValueError('Unknown activation table: ' + str(name))
+    if method == 'optimal':
+        table_low, table_high = (-8.0, 8.0) if name in ('sigmoid', 'softplus') else (-8.0, 0.0)
+        bounds = _optimal_bounds(f, table_low, table_high)
     if len(bounds) != 15 or not np.all(np.diff(bounds) > 0):
         raise ValueError('Activation boundaries must be fifteen increasing values')
     gain = np.zeros(16, dtype='<f2')
@@ -49,8 +97,11 @@ def table(name):
     gain[15], bias[15] = high
     for i in range(1, 15):
         left, right = bounds[i - 1], bounds[i]
-        slope = (f(right) - f(left)) / (right - left)
-        intercept = f(left) - slope * left
+        if method == 'secant':
+            slope = (f(right) - f(left)) / (right - left)
+            intercept = f(left) - slope * left
+        else:
+            slope, intercept, _ = _chebyshev_segment(f, left, right)
         if not np.isfinite(slope) or not np.isfinite(intercept):
             raise ValueError('Nonfinite activation segment')
         gain[i], bias[i] = slope, intercept

@@ -66,6 +66,22 @@ GDN对齐第十波（新增未提交）：
 MVM CSR合写CSB_Write_Burst_33（Compiler csb_burst属性+HAL实现），--gdn-kn-expand-mvm-burst展开对照，tools/compare_gdn_mvm_burst.py同板A/B。
 8步/16token单层/fast-start长生成全逐位一致，decode 1.401vs1.401TPS无提速；默认合写开启但不作提速宣传；未commit/push。
 
+GDN对齐第十一波（新增未提交）：
+QWEN36_ACT_TABLE=chebyshev可选诊断表（等波纹拟合，128B格式/默认secant不变），ACT RMS降41~52%；板级CPU严格门state均值0.0204→0.0162、max_abs0.906→0.436，仍FAIL不设默认。
+诊断命令：QWEN36_ACT_TABLE=chebyshev OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/compare_c1_layer.py --gdn-backend c-k-narrow --tokens 16 --output evidence/my_act_accuracy
+归因：主导误差为INT4/FP16状态/NPU归约，0.1%CPU精度门槛在当前bitstream不可达，不放宽、不推广；未commit/push。
+
+Full attention NPU实验路径（新增未提交，未验收）：
+Compiler python3 script/only_hbm/qwen36_full_attention.py 生成generated_fa；Demo --attention-backend device 可选，默认cpu。
+对话跑通但同板逐位对拍FAIL（pew表打包/128维子头布局待对齐），不可用于精度或性能验收；诊断q36_fa_probe、对拍tools/compare_fa_device.py；默认cpu不变，未commit/push。
+
+QWEN3_LN_CPU_LAYERS LN开关（新增未提交）：
+默认-1=全部LN走NPU；N>=0=decoder层0..N的LN留CPU，其余NPU；CLI等价--ln-cpu-layers。
+Compiler python3 script/only_hbm/qwen36_ln.py 生成generated_ln三张NPU LN图；Demo runtime/ln.py+ln_io.inc按层选择；契约tests/test_ln_switch.py、tests/test_ln_standalone.py PASS。
+验证过配置：QWEN3_LN_CPU_LAYERS=30（前31层LN留CPU）结果正常；0/-1为实验路径，会因NPU LN量化累积+累积KV cache不等价产生乱文；板卡健康不需断电。
+配置0的实验命令：QWEN3_LN_CPU_LAYERS=0 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/generate.py --no-mtp --backend fpga --moe-backend batch --moe-prefill-groups --expert-slots 86 --fpga-wait-seconds 120 --prompt '你好，请用一句话介绍自己。' --max-new-tokens 64 --output runs/my_ln_cpu0
+未commit/push。
+
 GDN阶段合批（用户已提交，完整C的NPU路径，不是A）：
 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/generate.py --no-mtp --backend fpga --gdn-backend c-full-stage --moe-backend batch --moe-prefill-groups --expert-slots 86 --fpga-wait-seconds 120 --prompt '你好，请用一句话介绍自己。' --max-new-tokens 32 --output runs/my_gdn_stage
 同条件原C对照改--gdn-backend c-full；decode0.422→0.592TPS，31ID一致，仍慢于A。

@@ -1,0 +1,187 @@
+{
+  "created_by": "hanjunyi",
+  "schema": "q36-ln-v1",
+  "pipeline": "adr -> infer_type -> backend.build -> get_source",
+  "status": "RESEARCH_ONLY",
+  "production_promoted": false,
+  "graphs": [
+    {
+      "name": "q36_ln",
+      "header": "q36_ln.h",
+      "sha256": "ee262441874efe6fd08a4b94dc15431bfb1641a1d652bb5631b48c5e4f1e6215",
+      "inputs": [
+        {
+          "name": "input",
+          "symbol": "hbm0",
+          "offset": 0,
+          "shape": [
+            1,
+            1,
+            2048
+          ],
+          "address": 0,
+          "bytes_per_port": 128
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output",
+          "symbol": "runtime0",
+          "offset": 0,
+          "shape": [
+            1,
+            1,
+            2048
+          ],
+          "address": 234881024,
+          "bytes_per_port": 128
+        }
+      ],
+      "parameters": [
+        {
+          "name": "ln_weight",
+          "symbol": "hbm1",
+          "offset": 0,
+          "shape": [
+            4096
+          ],
+          "address": 128,
+          "bytes_per_port": 256
+        }
+      ],
+      "storage": {
+        "hbm0": {
+          "address": 0,
+          "bytes_per_port": 128
+        },
+        "hbm1": {
+          "address": 128,
+          "bytes_per_port": 256
+        },
+        "runtime0": {
+          "address": 234881024,
+          "bytes_per_port": 128
+        }
+      }
+    },
+    {
+      "name": "q36_ln_head_q",
+      "header": "q36_ln_head_q.h",
+      "sha256": "993066d53427566e1ab3f3b1c0e423a71ac57ed9c437be235c2c0e149e8104c0",
+      "inputs": [
+        {
+          "name": "input",
+          "symbol": "hbm0",
+          "offset": 0,
+          "shape": [
+            16,
+            1,
+            256
+          ],
+          "address": 0,
+          "bytes_per_port": 256
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output",
+          "symbol": "runtime0",
+          "offset": 0,
+          "shape": [
+            16,
+            1,
+            256
+          ],
+          "address": 234881024,
+          "bytes_per_port": 256
+        }
+      ],
+      "parameters": [
+        {
+          "name": "ln_weight",
+          "symbol": "hbm1",
+          "offset": 0,
+          "shape": [
+            16384
+          ],
+          "address": 256,
+          "bytes_per_port": 1024
+        }
+      ],
+      "storage": {
+        "hbm0": {
+          "address": 0,
+          "bytes_per_port": 256
+        },
+        "hbm1": {
+          "address": 256,
+          "bytes_per_port": 1024
+        },
+        "runtime0": {
+          "address": 234881024,
+          "bytes_per_port": 256
+        }
+      }
+    },
+    {
+      "name": "q36_ln_head_k",
+      "header": "q36_ln_head_k.h",
+      "sha256": "4f737923449acc0e2547a2abefbea2ad7aa839a60bf34f693b1e3e08056b4892",
+      "inputs": [
+        {
+          "name": "input",
+          "symbol": "hbm0",
+          "offset": 0,
+          "shape": [
+            2,
+            1,
+            256
+          ],
+          "address": 0,
+          "bytes_per_port": 32
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output",
+          "symbol": "runtime0",
+          "offset": 0,
+          "shape": [
+            2,
+            1,
+            256
+          ],
+          "address": 234881024,
+          "bytes_per_port": 32
+        }
+      ],
+      "parameters": [
+        {
+          "name": "ln_weight",
+          "symbol": "hbm1",
+          "offset": 0,
+          "shape": [
+            2048
+          ],
+          "address": 32,
+          "bytes_per_port": 128
+        }
+      ],
+      "storage": {
+        "hbm0": {
+          "address": 0,
+          "bytes_per_port": 32
+        },
+        "hbm1": {
+          "address": 32,
+          "bytes_per_port": 128
+        },
+        "runtime0": {
+          "address": 234881024,
+          "bytes_per_port": 32
+        }
+      }
+    }
+  ],
+  "weight_format": "int32 words: FP16 gain<<16 | FP16 bias(0); 256 words per group, 8 words per port per group"
+}

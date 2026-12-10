@@ -20,6 +20,10 @@ from runtime.performance import format_phase
 def main():
     p=argparse.ArgumentParser()
     p.add_argument('--backend',choices=['cpu','fpga'],default='fpga')
+    p.add_argument('--ln-cpu-layers',type=int,default=None,
+                   help='QWEN3_LN_CPU_LAYERS: -1 (default/env) = all LN on NPU; N>=0 keeps decoder layers 0..N LN on CPU')
+    p.add_argument('--attention-backend',choices=['cpu','device'],default='device',
+                   help='cpu: numpy FullAttention (default); device: experimental generated NPU attention graph')
     p.add_argument('--gdn-backend',choices=['numpy','cpp','c1','c1-fused','c-hybrid','c-full','c-hybrid-stage','c-full-stage','c-k-narrow','c-k-multihead'],default='numpy',help='GDN backend: default numpy(A), cpp CPU, C1/C-family experiments, staged C, or experimental K-narrow staged C')
     p.add_argument('--prompt',default='你好，请简单介绍你自己。')
     p.add_argument('--ids');p.add_argument('--max-new-tokens',type=int,default=8)
@@ -59,6 +63,10 @@ def main():
     p.add_argument('--output',required=True)
     args=p.parse_args()
     if not 1<=args.mtp_steps<=8:raise ValueError('--mtp-steps must be1..8')
+    from runtime.ln import parse_ln_cpu_layers
+    ln_cpu_layers=parse_ln_cpu_layers(args.ln_cpu_layers)
+    if args.attention_backend=='device' and (args.backend!='fpga' or args.python_io):
+        raise ValueError('NPU attention requires FPGA native I/O')
     if not 0<=args.start_guard_us<=1000:raise ValueError('--start-guard-us must be0..1000')
     if args.gdn_fast_start and args.start_guard_mode!='fixed':
         raise ValueError('--gdn-fast-start cannot be combined with an explicit --start-guard-mode')
@@ -110,6 +118,11 @@ def main():
         print('EXPERIMENTAL C1: CPU FP32 recurrent state; NPU output gate only. '
               'Piecewise activation/epsilon correction may change routing; '
               'full scheme C and speed improvement are NOT validated.',flush=True)
+    if args.attention_backend=='device':
+        print('EXPERIMENTAL NPU ATTENTION: generated q36_fa_full graph with host '
+              'LN/RoPE/output-gate precision path (QWEN3_LN_CPU_LAYERS analogue). '
+              'First-token exact; cumulative KV-cache exactness still pending '
+              '30b-style per-slot address plans. Use --attention-backend cpu to compare.',flush=True)
     if args.gdn_backend in ('c-k-narrow','c-k-multihead'):
         print('RESEARCH K-NARROW: architecture-aligned cold/warm GDN control transport; '
               'not a bit-exact engineering5 port, not production promoted.',flush=True)
@@ -180,11 +193,13 @@ def main():
                                     'gdn_fast_start':args.gdn_fast_start,
                                     'zero_narrow':not args.gdn_zero_narrow_off,
                                     'mvm_csr_burst':not args.gdn_kn_expand_mvm_burst,
-                                    'control_device':board.control_device}
+                                    'control_device':board.control_device,
+                                    'attention_backend':args.attention_backend,
+                                    'ln_cpu_layers':ln_cpu_layers}
             print(f'HBM CACHE: {args.expert_slots}/{provider.max_slots} slots/layer, policy={args.cache_policy}, shared experts resident',flush=True)
             report['hbm_layout']=provider.layout
         else:provider=CPULinear(assets)
-        model=Decoder(assets,provider,fused_experts=args.fused_experts,gdn_backend=args.gdn_backend,moe_backend=args.moe_backend,moe_prefill_groups=args.moe_prefill_groups)
+        model=Decoder(assets,provider,fused_experts=args.fused_experts,gdn_backend=args.gdn_backend,moe_backend=args.moe_backend,moe_prefill_groups=args.moe_prefill_groups,attention_backend=args.attention_backend,ln_cpu_layers=ln_cpu_layers)
         if args.gdn_backend in ('c-full','c-hybrid','c-full-stage','c-hybrid-stage','c-k-narrow','c-k-multihead'):
             report['gdn_state_layout']={'base':0x0f000000,'layer_stride':0x42000,'layers':40,
                                         'heads':32,'banks':2,'dtype':'FP16','state_scale':1024.,

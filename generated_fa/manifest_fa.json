@@ -1,0 +1,232 @@
+{
+  "created_by": "hanjunyi",
+  "schema": "q36-fa-v2",
+  "pipeline": "adr -> infer_type -> backend.build -> get_source",
+  "status": "RESEARCH_ONLY",
+  "production_promoted": false,
+  "symbolic_params": [
+    "token",
+    "last_token"
+  ],
+  "host_rope": true,
+  "graph": {
+    "name": "q36_fa_full",
+    "header": "q36_fa_full.h",
+    "sha256": "5ea47aab47af3b65525759b50e1a66c2290d434c4865a4c0824d97016d22c010",
+    "inputs": [
+      {
+        "name": "q0",
+        "symbol": "hbm0",
+        "offset": 0,
+        "shape": [
+          16,
+          "token",
+          128
+        ],
+        "address": 0,
+        "bytes_per_port": 262144
+      },
+      {
+        "name": "k0",
+        "symbol": "hbm1",
+        "offset": 0,
+        "shape": [
+          2,
+          "token",
+          128
+        ],
+        "address": 262144,
+        "bytes_per_port": 65536
+      },
+      {
+        "name": "q1",
+        "symbol": "hbm2",
+        "offset": 0,
+        "shape": [
+          16,
+          "token",
+          128
+        ],
+        "address": 327680,
+        "bytes_per_port": 262144
+      },
+      {
+        "name": "k1",
+        "symbol": "hbm3",
+        "offset": 0,
+        "shape": [
+          2,
+          "token",
+          128
+        ],
+        "address": 589824,
+        "bytes_per_port": 65536
+      },
+      {
+        "name": "v0",
+        "symbol": "hbm4",
+        "offset": 0,
+        "shape": [
+          2,
+          "token",
+          128
+        ],
+        "address": 655360,
+        "bytes_per_port": 65536
+      },
+      {
+        "name": "v1",
+        "symbol": "hbm5",
+        "offset": 0,
+        "shape": [
+          2,
+          "token",
+          128
+        ],
+        "address": 720896,
+        "bytes_per_port": 65536
+      }
+    ],
+    "outputs": [
+      {
+        "name": "context0",
+        "symbol": "runtime3",
+        "offset": 0,
+        "shape": [
+          16,
+          "token",
+          128
+        ],
+        "address": 260046848,
+        "bytes_per_port": 262144
+      },
+      {
+        "name": "context1",
+        "symbol": "runtime4",
+        "offset": 0,
+        "shape": [
+          16,
+          "token",
+          128
+        ],
+        "address": 260308992,
+        "bytes_per_port": 262144
+      }
+    ],
+    "parameters": [],
+    "storage": {
+      "hbm0": {
+        "address": 0,
+        "bytes_per_port": 262144
+      },
+      "hbm1": {
+        "address": 262144,
+        "bytes_per_port": 65536
+      },
+      "hbm2": {
+        "address": 327680,
+        "bytes_per_port": 262144
+      },
+      "hbm3": {
+        "address": 589824,
+        "bytes_per_port": 65536
+      },
+      "hbm4": {
+        "address": 655360,
+        "bytes_per_port": 65536
+      },
+      "hbm5": {
+        "address": 720896,
+        "bytes_per_port": 65536
+      },
+      "hbm_cache0": {
+        "address": 250609664,
+        "bytes_per_port": 32768
+      },
+      "hbm_cache1": {
+        "address": 250642432,
+        "bytes_per_port": 32768
+      },
+      "hbm_cache2": {
+        "address": 250675200,
+        "bytes_per_port": 32768
+      },
+      "hbm_cache3": {
+        "address": 250707968,
+        "bytes_per_port": 32768
+      },
+      "runtime0": {
+        "address": 234881024,
+        "bytes_per_port": 8388608
+      },
+      "runtime1": {
+        "address": 243269632,
+        "bytes_per_port": 8388608
+      },
+      "runtime2": {
+        "address": 251658240,
+        "bytes_per_port": 8388608
+      },
+      "runtime3": {
+        "address": 260046848,
+        "bytes_per_port": 262144
+      },
+      "runtime4": {
+        "address": 260308992,
+        "bytes_per_port": 262144
+      }
+    },
+    "symbolic": [
+      "token",
+      "last_token"
+    ]
+  },
+  "operator_chain": [
+    "kcache2hbm/vcache2hbm(x2)",
+    "mvm_f16xf16(w_trp=True,heads=[16,2])(x2)",
+    "add",
+    "softmax(mask=True)",
+    "mvm_f16xf16(heads=[16,2])(x2)"
+  ],
+  "heads": {
+    "query_heads": 16,
+    "kv_heads": 2,
+    "head_dim": 256,
+    "subhead_dim": 128,
+    "rotary_dim": 64
+  },
+  "storage_symbols": {
+    "hbm": [
+      "hbm0",
+      "hbm1",
+      "hbm2",
+      "hbm3",
+      "hbm4",
+      "hbm5"
+    ],
+    "runtime": [
+      "runtime0",
+      "runtime1",
+      "runtime2",
+      "runtime3",
+      "runtime4"
+    ],
+    "hbm_cache": [
+      "hbm_cache0",
+      "hbm_cache1",
+      "hbm_cache2",
+      "hbm_cache3"
+    ]
+  },
+  "host_output_gate": "sigmoid(q_proj gate) * context half, on host (NPU ACT head-layout limitation)",
+  "host_boundaries": [
+    "rms_norm(q/k) on 256-dim heads",
+    "split/concat of 256-dim heads into two 128-dim subheads",
+    "o_proj via existing qwen36_linear_4096_2048 graph"
+  ],
+  "limitations": [
+    "partial RoPE64 is realized by rotating only the first 128-dim subhead",
+    "KV cache addresses and all storage addresses are supplied by the Demo bridge",
+    "causal softmax mask and GQA numeric equivalence require same-board pair tests"
+  ]
+}

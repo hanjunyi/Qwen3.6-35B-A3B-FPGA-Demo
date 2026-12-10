@@ -102,6 +102,20 @@ OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/compare_gdn_dialogs.py
 
 补齐 MVM CSR 合写（工程5 R65–R67 的非AUX类比）：Compiler `csb_burst` 属性生成 `CSB_Write_Burst_33`，HAL 保持同MMIO写/启动计数/guard 模式，`--gdn-kn-expand-mvm-burst` 可展开做A/B。同板8步、16token单层、fast-start长生成全部逐位一致；但**无可测提速**（1.401 vs 1.401 TPS），guard 去掉后瓶颈是设备执行/done轮询，不是host CSR写。详见 **GDN_REMAINING_ALIGNMENT_EVALUATION.md** 第十波；未commit/push。
 
+## GDN对齐第十一波（新增未提交）
+
+`QWEN36_ACT_TABLE=chebyshev` 可选诊断表：等波纹段内拟合，硬件表格式与默认secant不变，ACT RMS误差降41~52%。板级CPU严格门 state均值0.0204→0.0162、state最大绝对误差0.906→0.436，但**仍FAIL**（门槛0.001），同板exactness与长生成IDs/速度不变；不设默认、不放宽门槛。
+
+归因结论：主导误差是INT4权重/FP16状态通路/NPU归约，16段ACT不是主因；现有bitstream下0.1% CPU FP32精度门槛不可达。至此除AUX外的GDN对齐到硬件极限，详见 **GDN_REMAINING_ALIGNMENT_EVALUATION.md** 第十一波；未commit/push。
+
+## Full attention NPU 实验路径（新增未提交，未验收）
+
+`--attention-backend device` 走新生成的 `q36_fa_full` 图（rope/KV cache/GQA QK/softmax/AV/sigmoid门），默认仍是 `cpu` 的 numpy FullAttention。Compiler 侧图/bindings/export/standalone 测试齐全，Demo 侧 native bridge、pew 表与逐算子诊断已就位。对话能跑通（`evidence/fa_device_first_v2`），但同板对拍数值不等（`evidence/fa_device_exact_v1.json` FAIL），诊断定位到 pew 表打包和128维子头布局两个问题，**不可用于精度或性能验收**；下一步按30b参考格式对齐这两处。详见 **FULL_ATTENTION_NPU_ALIGNMENT.md**；未commit/push。
+
+## QWEN3_LN_CPU_LAYERS 开关（新增未提交）
+
+`QWEN3_LN_CPU_LAYERS` 默认 -1：负数表示全部 LN 走 NPU；`N>=0` 表示 decoder 层 0..N 的 LN0/LNQ/LNK/LN1 留 CPU，其余走 NPU；也可用 `--ln-cpu-layers`。Compiler 生成三张 NPU LN 图并 export 到 `generated_ln/`，Demo 的 `runtime/ln.py` + `runtime/ln_io.inc` 负责权重打包与按层选择；主机契约/回归 PASS。板级效果待板卡恢复后验证；详见 **FULL_ATTENTION_NPU_ALIGNMENT.md**。
+
 ## MTP预测与开关（新增未提交）
 
 默认MTP开启，每轮最多2个草稿，`--mtp-steps 1..8`可配置；`--no-mtp`完全关闭，普通greedy不加载MTP资产。MTP是实际量化FC＋full-attention/MoE预测层，共享本地embedding/LMhead；草稿必须由主模型校验，不直接输出。

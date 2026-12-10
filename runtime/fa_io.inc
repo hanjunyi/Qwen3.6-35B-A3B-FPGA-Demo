@@ -1,0 +1,81 @@
+// Created by hanjunyi
+// Native bridge for the generated Qwen3.6 full-attention NPU graph.
+// Host lays out/normalizes inputs, applies analytic partial-RoPE64 and the
+// sigmoid output gate (QWEN3_LN_CPU_LAYERS-style precision path); NPU owns
+// KV cache, QK, softmax and AV arithmetic.
+static constexpr uint64_t FA_INPUT_BASE=0x0fa10000,FA_INPUT_STRIDE=0x1000;
+static constexpr uint64_t FA_SCRATCH_BASE=0x0fa20000,FA_SCRATCH_STRIDE=0x20000;
+static constexpr uint64_t FA_KV_BASE=0x0fc00000,FA_KV_LAYER_STRIDE=0x20000;
+static uint64_t q36_fa_cache_stride=0,q36_fa_cache_high=0;
+extern "C" void q36_fa_set_cache_high(uint64_t high){q36_fa_cache_high=high;}
+extern "C" void q36_fa_set_cache_stride(uint64_t stride){q36_fa_cache_stride=stride;}
+
+extern "C" int q36_fa_io(HANDLE h,void* opaque,int layer,int token,int last_token,
+    const float* q0,const float* q1,const float* k0,const float* k1,
+    const float* v0,const float* v1,float* out0,float* out1) {
+    try {
+        if(!h||!opaque||layer<0||layer>=40||token<=0||token>64||last_token<0||last_token+token>2048||
+           !q0||!q1||!k0||!k1||!v0||!v1||!out0||!out1)
+            throw std::runtime_error("Invalid full-attention NPU input");
+        auto& io=*static_cast<Q36NativeIO*>(opaque);
+        Q36ActiveDevice active(h);
+        const float* inputs[6]={q0,k0,q1,k1,v0,v1};
+        const int channels[6]={2048,256,2048,256,256,256};
+        uint64_t hbm[6];
+        for(int i=0;i<6;++i) {
+            hbm[i]=FA_INPUT_BASE+uint64_t(i)*FA_INPUT_STRIDE;
+            q36_upload_feature(io,inputs[i],channels[i],hbm[i]);
+        }
+        uint64_t runtime[5];
+        for(int i=0;i<5;++i)runtime[i]=FA_SCRATCH_BASE+uint64_t(i)*FA_SCRATCH_STRIDE;
+        uint64_t hbm_cache[4];
+        for(int i=0;i<4;++i)
+            hbm_cache[i]=FA_KV_BASE+uint64_t(layer/4)*FA_KV_LAYER_STRIDE+uint64_t(i)*0x8000
+                +uint64_t(last_token)*q36_fa_cache_stride+(q36_fa_cache_high<<32);
+        auto started=std::chrono::steady_clock::now();
+        q36_fa_full_bind(h,token,last_token,hbm,runtime,hbm_cache);
+        io.exec_seconds+=std::chrono::duration<double>(std::chrono::steady_clock::now()-started).count();
+        q36_receive_feature(io,out0,2048,runtime[3]);
+        q36_receive_feature(io,out1,2048,runtime[4]);
+        return 0;
+    }catch(const std::exception& e){error=e.what();return -1;}
+}
+
+// Diagnostic: set the same address binding, run one generated step, read back.
+extern "C" int q36_fa_probe(HANDLE h,void* opaque,int layer,int step,int token,int last_token,
+    uint64_t read_addr,int channels,float* output) {
+    try {
+        if(!h||!opaque||step<1||step>10||channels<=0||channels>8192||!output)
+            throw std::runtime_error("Invalid full-attention probe");
+        auto& io=*static_cast<Q36NativeIO*>(opaque);
+        Q36ActiveDevice active(h);
+        uint64_t hbm[6];for(int i=0;i<6;++i)hbm[i]=FA_INPUT_BASE+uint64_t(i)*FA_INPUT_STRIDE;
+        uint64_t runtime[5];for(int i=0;i<5;++i)runtime[i]=FA_SCRATCH_BASE+uint64_t(i)*FA_SCRATCH_STRIDE;
+        uint64_t hbm_cache[4];
+        for(int i=0;i<4;++i)hbm_cache[i]=FA_KV_BASE+uint64_t(layer/4)*FA_KV_LAYER_STRIDE+uint64_t(i)*0x8000;
+        q36_fa_full::hbm0=hbm[0];q36_fa_full::hbm1=hbm[1];q36_fa_full::hbm2=hbm[2];
+        q36_fa_full::hbm3=hbm[3];q36_fa_full::hbm4=hbm[4];q36_fa_full::hbm5=hbm[5];
+        q36_fa_full::runtime0=runtime[0];q36_fa_full::runtime1=runtime[1];
+        q36_fa_full::runtime2=runtime[2];q36_fa_full::runtime3=runtime[3];
+        q36_fa_full::runtime4=runtime[4];
+        q36_fa_full::hbm_cache0=hbm_cache[0];q36_fa_full::hbm_cache1=hbm_cache[1];
+        q36_fa_full::hbm_cache2=hbm_cache[2];q36_fa_full::hbm_cache3=hbm_cache[3];
+        q36_fa_full::q0=hbm[0];q36_fa_full::k0=hbm[1];q36_fa_full::q1=hbm[2];
+        q36_fa_full::k1=hbm[3];q36_fa_full::v0=hbm[4];q36_fa_full::v1=hbm[5];
+        q36_fa_full::output_0=runtime[3];q36_fa_full::output_1=runtime[4];
+        switch(step){
+            case 1:q36_fa_full::kvcache2hbm_step_1(h,token,last_token);break;
+            case 2:q36_fa_full::mvm_f16xf16_step_2(h,token,last_token);break;
+            case 3:q36_fa_full::kvcache2hbm_step_3(h,token,last_token);break;
+            case 4:q36_fa_full::mvm_f16xf16_step_4(h,token,last_token);break;
+            case 5:q36_fa_full::elementwise_step_5(h,token,last_token);break;
+            case 6:q36_fa_full::softmax_step_6(h,token,last_token);break;
+            case 7:q36_fa_full::kvcache2hbm_step_7(h,token,last_token);break;
+            case 8:q36_fa_full::mvm_f16xf16_step_8(h,token,last_token);break;
+            case 9:q36_fa_full::kvcache2hbm_step_9(h,token,last_token);break;
+            case 10:q36_fa_full::mvm_f16xf16_step_10(h,token,last_token);break;
+        }
+        q36_receive_feature(io,output,channels,read_addr);
+        return 0;
+    }catch(const std::exception& e){error=e.what();return -1;}
+}

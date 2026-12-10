@@ -152,6 +152,27 @@ Updated: 2026-12-07
 - Evidence PASS: `gdn_mvm_burst_ab_v1.json` (8-step exactness, launch parity), `gdn_mvm_burst_exact_v1.json`, `gdn_mvm_burst_layer_v1.json`, and fast-start long generation `gdn_mvm_burst_fast_v1` vs `gdn_mvm_expand_fast_v1` (31 IDs/EOS/text identical, decode 1.401 vs 1.401 TPS, mvm_s 7.178s both). **No measurable speed gain** -- after guard removal ~51us/MVM is device execution/done polling, not host MMIO writes. Coalescing stays default-on for fewer host calls/fences, not promoted as speedup.
 - `tools/compare_gdn_mvm_burst.py` added, `verify_gdn_kn.py` gained `board_mvm_burst_ab`, Compiler standalone C++ stub and `test_gdn_kn_pack.py` cover burst33 contracts. Host regression `gdn_align_host_v18/SUMMARY.json` PASS; no commit/push.
 
+## GDN alignment wave 11 (2026-12-09, new uncommitted work)
+
+- Attacked the remaining real gap (CPU strict accuracy gate FAIL): `runtime/c_activations.py` now supports `QWEN36_ACT_TABLE=secant|chebyshev|optimal` with a three-point Chebyshev segment fit and equal-error boundary allocation; hardware table format (16 slope/intercept + 15 boundaries, 128B) and default secant unchanged. `tests/test_act_table.py` added to both harnesses; host RMS drops 41-52% for sigmoid/softplus/exp.
+- Board strict gate: baseline hidden/state rel_l2 mean 0.02823/0.02039, chebyshev 0.02334/0.01623 (state max_abs 0.9063->0.4361), optimal worse; all three FAIL (state<0.001). Chebyshev kept as optional diagnostic table, NOT default (hidden max and route agreement slightly worse).
+- Side-effect check with chebyshev: same-board 8-step exactness PASS; fast-start long generation 31 IDs/EOS/text identical to baseline, decode 1.396 vs 1.396 TPS.
+- Attribution: ACT approximation is not the dominant error; INT4 weights, FP16 state path (fixed1024 scale), NPU norm reductions and the 13% scheme-A-vs-CPU gap bound accuracy. The 0.1% CPU FP32 state gate is not reachable on this bitstream without host state arithmetic (=scheme A) or hardware precision changes. No threshold relaxation, no production promotion; no commit/push.
+
+## Full-attention NPU integration (2026-12-09/10, new uncommitted work)
+
+- Compiler generates `q36_fa_full` (one symbolic-position graph, 487 lines/242 CSR writes: rope_qwen, kcache/vcache2hbm, GQA mvm_f16xf16, causal softmax, sigmoid gate, mul); `bindings_fa.h` lets native rebind storage, `export_demo.py` ships `generated_fa/`, standalone clean rebuild PASS.
+- Demo gained `runtime/fa_io.inc` (q36_fa_io + per-step q36_fa_probe), `runtime/fa.py` (DeviceFullAttention mixer, analytic partial-RoPE64 pew table, sigmoid LUT), `--attention-backend cpu|device` (default cpu, explicit experimental warning), host contracts and regression entries. o_proj reuses qwen36_linear_4096_2048.
+- Board: `fa_device_first_v2` dialog runs without deadlock (first tokens 109266/6115, prefill 0.635/decode 0.605 TPS with default MoE serial/24 slots); `fa_device_exact_v1.json` FAIL vs numpy FullAttention (hidden relative_l2~1.0, routes differ). Per-step probe localized the first mismatches: position0 RoPE should be identity but changes 3840/4096 values (pew packing), and gate/output only a few channels active (128-dim subhead layout).
+- Not promoted: default cpu unchanged, exactness NOT achieved, no acceptance or speed claim. Next: align pew table with 30b cos_sin/EMBQ_pos format and subhead stride with pack_feature/norm_ports, then re-run compare_fa_device.py. No commit/push.
+
+## Full-attention NPU default (new uncommitted work)
+
+- Followed 30b QWEN3_LN_CPU_LAYERS-style precision path: host owns Q/K RMSNorm, analytic partial-RoPE64, sigmoid output gate and context concat; NPU q36_fa_full owns 4 KV cache steps, GQA QK (two 128-subhead MVMs + add), causal softmax and AV (two MVMs); QK rsqrt_data=256, AV rsqrt_data=1, cache strides match 30b generated header.
+- --attention-backend default switched to device (A and C both use NPU attention); cpu kept as rollback, CLI prints experimental warning. Host contracts and regressions updated.
+- Synthetic same-board pair: step0 cosine~1.0/rel_l2~0.0024; step1+ rel_l2~0.64 -> cumulative KV cache exactness still blocked by 30b per-slot/AUX address-plan semantics not expressible in a CSR-only single graph.
+- Dialog: 8-token IDs/text exact (decode 1.387 device vs 1.475 cpu TPS); 64-token generation diverges (24 vs 27 tokens, decode 1.415 vs 1.523 TPS). Short dialogs usable, long-context acceptance pending. No commit/push.
+
 ## Explicit limitations / next work
 
 - Scheme A execution works for tested short chat; broad quality, raw-token discrepancies and long-context accuracy unresolved.

@@ -9,13 +9,20 @@ from pathlib import Path
 import time
 import numpy as np
 from runtime.cpu_math import rms_norm,silu,sigmoid,top8
+from runtime.ln import parse_ln_cpu_layers, DeviceRMSNorm, cpu_ln_selected
 
 ROOT=Path(__file__).resolve().parents[1]
 
 
 class Decoder:
-    def __init__(self,assets,linear,layers=None,max_tokens=2048,fused_experts=False,gdn_backend='numpy',moe_backend='serial',moe_prefill_groups=False):
+    def __init__(self,assets,linear,layers=None,max_tokens=2048,fused_experts=False,gdn_backend='numpy',moe_backend='serial',moe_prefill_groups=False,attention_backend='cpu',ln_cpu_layers=None):
         self.assets,self.linear=assets,linear;self.fused_experts=fused_experts
+        if attention_backend not in ('cpu','device'):raise ValueError('Unsupported attention backend')
+        if attention_backend=='device' and (not hasattr(linear,'board') or not hasattr(linear,'_weight')):
+            raise ValueError('NPU attention requires native FPGA provider')
+        self.attention_backend=attention_backend
+        self.ln_cpu_layers=parse_ln_cpu_layers(ln_cpu_layers)
+        self.ln_device=DeviceRMSNorm(linear.board) if hasattr(linear,'board') else None
         if moe_prefill_groups and (moe_backend!='batch' or not hasattr(linear,'prefill_expert_groups')):
             raise ValueError('Cross-expert prefill groups require native batch provider')
         self.moe_prefill_groups=moe_prefill_groups
@@ -33,16 +40,23 @@ class Decoder:
             raise ValueError('Decoder layers must be distinct valid IDs')
         self.mixers={}
         try:
-            self._create_mixers(assets,linear,max_tokens,gdn_backend)
+            self._create_mixers(assets,linear,max_tokens,gdn_backend,attention_backend)
         except BaseException:
             self.close()
             raise
         self.position=0;self.last_routes={};self.stats={'cpu_math_s':0.,'tokens':0}
 
-    def _create_mixers(self,assets,linear,max_tokens,gdn_backend):
+    def _create_mixers(self,assets,linear,max_tokens,gdn_backend,attention_backend='cpu'):
         for layer in self.layers:
             if assets.config['layer_types'][layer]!='linear_attention':
-                self.mixers[layer]=assets.attention(layer,max_tokens)
+                if attention_backend=='device':
+                    from runtime.fa import DeviceFullAttention
+                    p=f'block{layer:02d}.self_attn'
+                    self.mixers[layer]=DeviceFullAttention(linear,layer,
+                        assets.norm(p+'.q_norm',256),assets.norm(p+'.k_norm',256),max_tokens,
+                        ln_cpu_layers=self.ln_cpu_layers)
+                else:
+                    self.mixers[layer]=assets.attention(layer,max_tokens)
             elif gdn_backend=='numpy':self.mixers[layer]=assets.gdn(layer)
             else:
                 p=f'block{layer:02d}.linear_attn'
@@ -78,6 +92,23 @@ class Decoder:
         for mixer in self.mixers.values():
             if hasattr(mixer,'close'):mixer.close()
 
+    def _ln(self,hidden,name,layer=None):
+        """CPU LN only for selected layers (QWEN3_LN_CPU_LAYERS); NPU otherwise.
+
+        The generated q36_ln graph handles one 2048-vector per start, so a
+        (tokens,2048) prefill batch is normalized row by row.
+        """
+        gain=self.assets.norm(name,2048)
+        if self.ln_device is None or (layer is not None and cpu_ln_selected(layer,self.ln_cpu_layers)):
+            return rms_norm(hidden,gain).astype(np.float16)
+        arr=np.asarray(hidden,dtype=np.float32)
+        if arr.ndim==1:
+            return self.ln_device.apply(0,arr,gain,name).astype(np.float16)
+        if arr.ndim!=2 or arr.shape[-1]!=2048:
+            raise ValueError('NPU LN expects (tokens,2048) or (2048,)')
+        return np.stack([self.ln_device.apply(0,np.ascontiguousarray(row),gain,name).astype(np.float16)
+                        for row in arr])
+
     def reset(self):
         for mixer in self.mixers.values():mixer.reset()
         self.position=0;self.last_routes={}
@@ -90,7 +121,7 @@ class Decoder:
 
     def layer(self,hidden,layer):
         p=f'block{layer:02d}'
-        normalized=rms_norm(hidden,self.assets.norm(p+'.input_layernorm',2048)).astype(np.float16)
+        normalized=self._ln(hidden,p+'.input_layernorm',layer)
         if self.assets.config['layer_types'][layer]=='linear_attention':
             qkv,z,a,b=self.linear.group('qwen36_gdn_projection',normalized,
                 [(p+'.linear_attn.in_proj_qkv',2048,8192),(p+'.linear_attn.in_proj_z',2048,4096),
@@ -112,7 +143,7 @@ class Decoder:
             self.stats['cpu_math_s']+=time.perf_counter()-tick
             attention=self.linear(p+'.self_attn.o_proj',context,4096,2048)
         hidden=(hidden+attention).astype(np.float16).astype(np.float32)
-        normalized=rms_norm(hidden,self.assets.norm(p+'.post_attention_layernorm',2048)).astype(np.float16)
+        normalized=self._ln(hidden,p+'.post_attention_layernorm',layer)
         moe_started=time.perf_counter()
         logits=self.linear(p+'.mlp.gate',normalized,2048,256)
         ids,weights=top8(logits);self.last_routes[layer]=(ids.tolist(),weights.tolist())
@@ -154,7 +185,7 @@ class Decoder:
         for layer in self.layers:
             p=f'block{layer:02d}';attention=[]
             for row in hidden:
-                x=rms_norm(row,self.assets.norm(p+'.input_layernorm',2048)).astype(np.float16)
+                x=self._ln(row,p+'.input_layernorm',layer)
                 if self.assets.config['layer_types'][layer]=='linear_attention':
                     qkv,z,a,b=self.linear.group('qwen36_gdn_projection',x,
                         [(p+'.linear_attn.in_proj_qkv',2048,8192),(p+'.linear_attn.in_proj_z',2048,4096),
@@ -176,7 +207,7 @@ class Decoder:
                     self.stats['cpu_math_s']+=time.perf_counter()-tick
                     attention.append(self.linear(p+'.self_attn.o_proj',context,4096,2048))
             residual=(hidden+np.stack(attention)).astype(np.float16).astype(np.float32)
-            normalized=rms_norm(residual,self.assets.norm(p+'.post_attention_layernorm',2048)).astype(np.float16)
+            normalized=self._ln(residual,p+'.post_attention_layernorm',layer)
             moe_started=time.perf_counter()
             ids=[];weights=[]
             for row in normalized:
@@ -228,15 +259,15 @@ class Decoder:
         return hidden
 
     def normalized_hidden(self,hidden):
-        return rms_norm(hidden,self.assets.norm('model.norm',2048)).astype(np.float16).astype(np.float32)
+        return self._ln(hidden,'model.norm').astype(np.float32)
 
     def lm_token(self,hidden,read_logits=False):
-        normalized=rms_norm(hidden,self.assets.norm('model.norm',2048)).astype(np.float16)
+        normalized=self._ln(hidden,'model.norm')
         if hasattr(self.linear,'argmax'):return self.linear.argmax(normalized,read_logits)
         logits=self.lm_head(hidden);return int(np.argmax(logits)),logits
 
     def lm_head(self,hidden):
-        normalized=rms_norm(hidden,self.assets.norm('model.norm',2048)).astype(np.float16)
+        normalized=self._ln(hidden,'model.norm')
         size=self.assets.config['vocab_size'];logits=np.empty(size,dtype=np.float32)
         for start in range(0,size,1024):
             rows=min(1024,size-start)
