@@ -57,7 +57,8 @@ class FADeviceContracts(unittest.TestCase):
         self.assertIn('partial_rope', python)
         self.assertIn('def verify_fa_manifest', python)
         self.assertIn("class DeviceFullAttention", python)
-        self.assertIn('concatenates the two 2048-context halves back to 4096', python)
+        self.assertIn('Optional npu_offload routes', python)
+        self.assertIn('np.concatenate((gated0, gated1), axis=1).ravel()', python)
 
 
     def test_no_failed_slot_switch_in_production(self):

@@ -129,3 +129,17 @@ C长生成正常EOS但与A文本/ID不同，decode约0.306TPS，比A慢；严格
 部署还需保留generated_opt/、generated_c/、generated_c1/和新runtime源代码，目标机器重新build。
 完整分工、失败证据和一次性验证见C_DEVELOPMENT_LOG.md；本轮不commit/push。
 测试、资产准备和限制见README.md；进度与证据见PROGRESS.md、evidence/。
+
+GDN对齐第十二波（新增未提交）：审计文档第3节三项CPU算术NPU化完成。
+Compiler python3 script/only_hbm/qwen36_fa_offload.py 生成output_fa_offload五张backend.build图；export_demo.py导出Demo/generated_fa_offload/。
+--fa-npu-offload 显式开启（默认关闭、需--attention-backend device、不改100us guard）：Q/K per-head RMSNorm走512宽pad+logical_channels=256的nn.rms_norm；partial_rope64走rope_qwen+解析[cos64|sin64] pew表与qwen配对重排；sigmoid输出门走8192通道activate+mul。
+验收命令（结果应正常、需看prefill/decode三位小数速度）：
+QWEN3_LN_CPU_LAYERS=30 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/generate.py --no-mtp --backend fpga --fa-npu-offload --moe-backend batch --moe-prefill-groups --expert-slots 86 --fpga-wait-seconds 120 --prompt '你好，请用一句话介绍自己。' --max-new-tokens 64 --output runs/my_fa_offload
+关闭对照：去掉--fa-npu-offload（其余不变），短对话8个ID应逐位一致。
+同板算子对拍：
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/probe_fa_rope.py --output evidence/my_fa_rope_format.json
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/probe_fa_offload.py --output evidence/my_fa_offload_probe.json
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/compare_fa_offload.py --steps 4 --output evidence/my_fa_offload_ab.json
+主机契约：python3 -I tests/test_fa_offload.py；Compiler独立重建：python3 -I ../Qwen3.6-35B-A3B-Compiler/tests/test_fa_offload_standalone.py
+实测：norm/rope/gate相对L2 0.0059/0.0005/0.0039；offload-vs-主机精度路径每步≈0.00389；64token长生成两臂24个ID/EOS/text完全一致，decode 1.193vs1.322TPS、prefill 1.157vs1.209TPS；短对话decode 1.128vs1.278TPS、prefill 1.027vs1.119TPS（本机CPU较强，NPU化反而略慢，价值在低配板卡减少host算术）。
+仍RESEARCH_ONLY、production_promoted=false、累积KV cache gap不变；部署必须带generated_fa_offload/与新runtime源；未commit/push。

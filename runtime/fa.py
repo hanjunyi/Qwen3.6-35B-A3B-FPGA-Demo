@@ -1,10 +1,10 @@
 # Created by hanjunyi
 """NPU full-attention mixer for the Qwen3.6 Demo.
 
-Generated q36_fa_full graph owns rope/KV cache/QK/softmax/AV/gate; the host
-only does per-head RMSNorm on 256-dim heads, splits into two 128-dim subheads,
-uploads the analytic partial-RoPE64 pew table and the sigmoid LUT, then
-concatenates the two 2048-context halves back to 4096 for o_proj.
+Generated q36_fa_full graph owns KV cache/QK/softmax/AV. Default host path
+keeps per-head RMSNorm, partial-RoPE64 and the sigmoid output gate on CPU
+(QWEN3_LN_CPU_LAYERS-style precision boundary). Optional npu_offload routes
+those three operators through generated_fa_offload backend.build graphs.
 """
 import ctypes as C
 import hashlib
@@ -37,7 +37,7 @@ def verify_fa_manifest():
 
 class DeviceFullAttention:
     def __init__(self, provider, layer, q_norm, k_norm, max_tokens=2048,
-                 ln_cpu_layers=-1, ln_device=None):
+                 ln_cpu_layers=-1, ln_device=None, npu_offload=False, offload=None):
         self.provider, self.layer = provider, layer
         self.board = provider.board
         verify_fa_manifest()
@@ -46,6 +46,12 @@ class DeviceFullAttention:
         self.max_tokens = max_tokens
         self.ln_cpu_layers = ln_cpu_layers
         self.ln_device = ln_device
+        self.npu_offload = bool(npu_offload)
+        self.offload = offload
+        if self.npu_offload and self.offload is None:
+            from runtime.fa_offload import FAOffload, verify_fa_offload_manifest
+            verify_fa_offload_manifest()
+            self.offload = FAOffload(self.board)
         lib = self.board.lib
         lib.q36_fa_io.argtypes = [C.c_void_p, C.c_void_p, C.c_int, C.c_int, C.c_int] + [PTR] * 8
         lib.q36_fa_io.restype = C.c_int
@@ -56,14 +62,24 @@ class DeviceFullAttention:
 
     def step(self, q_gate, k, v):
         qg = np.asarray(q_gate, dtype=np.float32).reshape(16, 512)
-        # Q/K per-head RMSNorm stays on the CPU precision path: the OHBM0807
-        # norm lowering assumes MAX_CH_per_HEAD=128 while Qwen3.6 heads are
-        # 256-wide, so the generated head-LN graph cannot complete (R129).
-        qn = rms_norm(qg[:, :256], self.q_norm)
-        kn = rms_norm(np.asarray(k, dtype=np.float32).reshape(2, 256), self.k_norm)
-        q = partial_rope(qn[None, :, :], self.position)[0]
+        # Default Q/K per-head RMSNorm stays on the CPU precision path (the
+        # direct 256-wide head-LN graph cannot complete, R129). npu_offload uses
+        # 512-wide padded rows with logical_channels=256 instead.
+        if self.npu_offload:
+            qn = self.offload.qnorm(qg[:, :256], self.q_norm)
+            kn = self.offload.knorm(np.asarray(k, dtype=np.float32).reshape(2, 256), self.k_norm)
+            # Only the first 128-dim subhead carries the rotary 64 dims; the
+            # qwen pair permutation and pew lookup execute in the NPU graph.
+            q0 = self.offload.rope(qn[:, :128], 16, self.position).reshape(16, 128)
+            k0 = self.offload.rope(kn[:, :128], 2, self.position).reshape(2, 128)
+            q = np.concatenate((q0, qn[:, 128:]), axis=1)
+            kk = np.concatenate((k0, kn[:, 128:]), axis=1)
+        else:
+            qn = rms_norm(qg[:, :256], self.q_norm)
+            kn = rms_norm(np.asarray(k, dtype=np.float32).reshape(2, 256), self.k_norm)
+            q = partial_rope(qn[None, :, :], self.position)[0]
+            kk = partial_rope(kn[None, :, :], self.position)[0]
         gate = qg[:, 256:]
-        kk = partial_rope(kn[None, :, :], self.position)[0]
         vv = np.asarray(v, dtype=np.float32).reshape(2, 256)
         q0 = np.ascontiguousarray(q[:, :128]).ravel()
         q1 = np.ascontiguousarray(q[:, 128:]).ravel()
@@ -81,11 +97,14 @@ class DeviceFullAttention:
         if not (np.isfinite(out0).all() and np.isfinite(out1).all()):
             self.board.poisoned = True
             raise ValueError('Nonfinite NPU full-attention output')
-        # sigmoid output gate on host, matching QWEN3_LN_CPU_LAYERS-style
-        # precision workaround for the NPU ACT/LN head-layout limitation.
-        gated0 = out0.reshape(16, 128) * sigmoid(gate[:, :128])
-        gated1 = out1.reshape(16, 128) * sigmoid(gate[:, 128:])
-        context = np.concatenate((gated0, gated1), axis=1).ravel()
+        # Default sigmoid output gate is on host; npu_offload uses the
+        # generated 8192-channel ACT + elementwise mul graph.
+        if self.npu_offload:
+            context = self.offload.gate_mul(out0, out1, gate)
+        else:
+            gated0 = out0.reshape(16, 128) * sigmoid(gate[:, :128])
+            gated1 = out1.reshape(16, 128) * sigmoid(gate[:, 128:])
+            context = np.concatenate((gated0, gated1), axis=1).ravel()
         self.position += 1
         return context
 

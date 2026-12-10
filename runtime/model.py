@@ -15,12 +15,20 @@ ROOT=Path(__file__).resolve().parents[1]
 
 
 class Decoder:
-    def __init__(self,assets,linear,layers=None,max_tokens=2048,fused_experts=False,gdn_backend='numpy',moe_backend='serial',moe_prefill_groups=False,attention_backend='cpu',ln_cpu_layers=None):
+    def __init__(self,assets,linear,layers=None,max_tokens=2048,fused_experts=False,gdn_backend='numpy',moe_backend='serial',moe_prefill_groups=False,attention_backend='cpu',ln_cpu_layers=None,fa_offload=False):
         self.assets,self.linear=assets,linear;self.fused_experts=fused_experts
         if attention_backend not in ('cpu','device'):raise ValueError('Unsupported attention backend')
         if attention_backend=='device' and (not hasattr(linear,'board') or not hasattr(linear,'_weight')):
             raise ValueError('NPU attention requires native FPGA provider')
         self.attention_backend=attention_backend
+        self.fa_offload=bool(fa_offload)
+        if self.fa_offload and attention_backend!='device':
+            raise ValueError('FA NPU arithmetic offload requires --attention-backend device')
+        self.offload=None
+        if self.fa_offload:
+            from runtime.fa_offload import FAOffload,verify_fa_offload_manifest
+            verify_fa_offload_manifest()
+            self.offload=FAOffload(linear.board)
         self.ln_cpu_layers=parse_ln_cpu_layers(ln_cpu_layers)
         self.ln_device=DeviceRMSNorm(linear.board) if hasattr(linear,'board') else None
         if moe_prefill_groups and (moe_backend!='batch' or not hasattr(linear,'prefill_expert_groups')):
@@ -54,7 +62,8 @@ class Decoder:
                     p=f'block{layer:02d}.self_attn'
                     self.mixers[layer]=DeviceFullAttention(linear,layer,
                         assets.norm(p+'.q_norm',256),assets.norm(p+'.k_norm',256),max_tokens,
-                        ln_cpu_layers=self.ln_cpu_layers)
+                        ln_cpu_layers=self.ln_cpu_layers,npu_offload=self.fa_offload,
+                        offload=self.offload)
                 else:
                     self.mixers[layer]=assets.attention(layer,max_tokens)
             elif gdn_backend=='numpy':self.mixers[layer]=assets.gdn(layer)

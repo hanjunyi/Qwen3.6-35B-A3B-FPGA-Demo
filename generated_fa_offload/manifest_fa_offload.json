@@ -1,0 +1,364 @@
+{
+  "created_by": "hanjunyi",
+  "schema": "q36-fa-offload-v1",
+  "pipeline": "adr -> infer_type -> backend.build -> get_source",
+  "status": "RESEARCH_ONLY",
+  "production_promoted": false,
+  "graphs": [
+    {
+      "name": "q36_fa_qnorm",
+      "header": "q36_fa_qnorm.h",
+      "sha256": "060bd15a44e880862e42aec08b5d93279f59a640f9ec6ffe37da21b7d07cbe13",
+      "inputs": [
+        {
+          "name": "in",
+          "symbol": "hbm0",
+          "offset": 0,
+          "shape": [
+            1,
+            16,
+            512
+          ],
+          "address": 0,
+          "bytes_per_port": 512
+        }
+      ],
+      "outputs": [
+        {
+          "name": "out",
+          "symbol": "runtime0",
+          "offset": 0,
+          "shape": [
+            1,
+            16,
+            512
+          ],
+          "address": 234881024,
+          "bytes_per_port": 512
+        }
+      ],
+      "parameters": [
+        {
+          "name": "norm_w",
+          "symbol": "hbm1",
+          "offset": 0,
+          "shape": [
+            1024
+          ],
+          "address": 512,
+          "bytes_per_port": 64
+        }
+      ],
+      "storage": {
+        "hbm0": {
+          "address": 0,
+          "bytes_per_port": 512
+        },
+        "hbm1": {
+          "address": 512,
+          "bytes_per_port": 64
+        },
+        "runtime0": {
+          "address": 234881024,
+          "bytes_per_port": 512
+        }
+      }
+    },
+    {
+      "name": "q36_fa_knorm",
+      "header": "q36_fa_knorm.h",
+      "sha256": "eb69e945f6d591fdfa5c46600d7f6d435750f64e6906306479055bfc0d173404",
+      "inputs": [
+        {
+          "name": "in",
+          "symbol": "hbm0",
+          "offset": 0,
+          "shape": [
+            1,
+            2,
+            512
+          ],
+          "address": 0,
+          "bytes_per_port": 64
+        }
+      ],
+      "outputs": [
+        {
+          "name": "out",
+          "symbol": "runtime0",
+          "offset": 0,
+          "shape": [
+            1,
+            2,
+            512
+          ],
+          "address": 234881024,
+          "bytes_per_port": 64
+        }
+      ],
+      "parameters": [
+        {
+          "name": "norm_w",
+          "symbol": "hbm1",
+          "offset": 0,
+          "shape": [
+            1024
+          ],
+          "address": 64,
+          "bytes_per_port": 64
+        }
+      ],
+      "storage": {
+        "hbm0": {
+          "address": 0,
+          "bytes_per_port": 64
+        },
+        "hbm1": {
+          "address": 64,
+          "bytes_per_port": 64
+        },
+        "runtime0": {
+          "address": 234881024,
+          "bytes_per_port": 64
+        }
+      }
+    },
+    {
+      "name": "q36_fa_rope_q",
+      "header": "q36_fa_rope_q.h",
+      "sha256": "f6253bbaf3ee8000a20af5248ab4f9f4f6ceb3a9b34d8320cd0ec534b95d7ba9",
+      "inputs": [
+        {
+          "name": "in",
+          "symbol": "hbm0",
+          "offset": 0,
+          "shape": [
+            16,
+            1,
+            128
+          ],
+          "address": 0,
+          "bytes_per_port": 128
+        }
+      ],
+      "outputs": [
+        {
+          "name": "out",
+          "symbol": "runtime0",
+          "offset": 0,
+          "shape": [
+            16,
+            1,
+            128
+          ],
+          "address": 234881024,
+          "bytes_per_port": 128
+        }
+      ],
+      "parameters": [
+        {
+          "name": "pew",
+          "symbol": "hbm1",
+          "offset": 0,
+          "shape": [
+            512,
+            2048
+          ],
+          "address": 128,
+          "bytes_per_port": 65536
+        }
+      ],
+      "storage": {
+        "hbm0": {
+          "address": 0,
+          "bytes_per_port": 128
+        },
+        "hbm1": {
+          "address": 128,
+          "bytes_per_port": 65536
+        },
+        "runtime0": {
+          "address": 234881024,
+          "bytes_per_port": 128
+        }
+      },
+      "symbolic": [
+        "last_token"
+      ]
+    },
+    {
+      "name": "q36_fa_rope_k",
+      "header": "q36_fa_rope_k.h",
+      "sha256": "ca0bf0a7ef23a0e9e979b48e242620eac86ba9352dbcabfe9c506db75577a6b8",
+      "inputs": [
+        {
+          "name": "in",
+          "symbol": "hbm0",
+          "offset": 0,
+          "shape": [
+            2,
+            1,
+            128
+          ],
+          "address": 0,
+          "bytes_per_port": 32
+        }
+      ],
+      "outputs": [
+        {
+          "name": "out",
+          "symbol": "runtime0",
+          "offset": 0,
+          "shape": [
+            2,
+            1,
+            128
+          ],
+          "address": 234881024,
+          "bytes_per_port": 32
+        }
+      ],
+      "parameters": [
+        {
+          "name": "pew",
+          "symbol": "hbm1",
+          "offset": 0,
+          "shape": [
+            512,
+            2048
+          ],
+          "address": 32,
+          "bytes_per_port": 65536
+        }
+      ],
+      "storage": {
+        "hbm0": {
+          "address": 0,
+          "bytes_per_port": 32
+        },
+        "hbm1": {
+          "address": 32,
+          "bytes_per_port": 65536
+        },
+        "runtime0": {
+          "address": 234881024,
+          "bytes_per_port": 32
+        }
+      },
+      "symbolic": [
+        "last_token"
+      ]
+    },
+    {
+      "name": "q36_fa_gate_mul",
+      "header": "q36_fa_gate_mul.h",
+      "sha256": "a598e13b6da44b01c7613b356ff7a59f449642251a0491c94f92732efbf2e777",
+      "inputs": [
+        {
+          "name": "context",
+          "symbol": "hbm0",
+          "offset": 0,
+          "shape": [
+            1,
+            1,
+            8192
+          ],
+          "address": 0,
+          "bytes_per_port": 512
+        },
+        {
+          "name": "gate",
+          "symbol": "hbm1",
+          "offset": 0,
+          "shape": [
+            1,
+            1,
+            8192
+          ],
+          "address": 512,
+          "bytes_per_port": 512
+        }
+      ],
+      "outputs": [
+        {
+          "name": "out",
+          "symbol": "runtime1",
+          "offset": 0,
+          "shape": [
+            1,
+            1,
+            8192
+          ],
+          "address": 234881536,
+          "bytes_per_port": 512
+        }
+      ],
+      "parameters": [
+        {
+          "name": "sigmoid",
+          "symbol": "hbm2",
+          "offset": 0,
+          "shape": [
+            1536
+          ],
+          "address": 1024,
+          "bytes_per_port": 128
+        }
+      ],
+      "storage": {
+        "hbm0": {
+          "address": 0,
+          "bytes_per_port": 512
+        },
+        "hbm1": {
+          "address": 512,
+          "bytes_per_port": 512
+        },
+        "hbm2": {
+          "address": 1024,
+          "bytes_per_port": 128
+        },
+        "runtime0": {
+          "address": 234881024,
+          "bytes_per_port": 512
+        },
+        "runtime1": {
+          "address": 234881536,
+          "bytes_per_port": 512
+        }
+      }
+    }
+  ],
+  "operator_chain": [
+    "rms_norm(logical_channels=256)(x2)",
+    "rope_qwen(x2)",
+    "activate(sigmoid) + elementwise mul"
+  ],
+  "heads": {
+    "query_heads": 16,
+    "kv_heads": 2,
+    "head_dim": 256,
+    "subhead_dim": 128,
+    "rotary_dim": 64,
+    "physical_norm_width": 512,
+    "logical_channels": 256,
+    "gate_pack_width": 8192
+  },
+  "norm_rows": {
+    "q": 16,
+    "k": 2
+  },
+  "pew": {
+    "ports_occupied": 8,
+    "bytes_per_port": 65536,
+    "max_token": 2048,
+    "layout": "[cos64|sin64] FP16 per position, 8 ports x 16 halves"
+  },
+  "limitations": [
+    "all storage addresses are supplied by the Demo native bridge",
+    "512-wide padded norm uses the same logical_channels lowering as q36_c_l2norm",
+    "analytic pew table and Q/K head permutation are host format preparation only",
+    "NPU ACT sigmoid is the existing 16-segment table, not FP32 sigmoid",
+    "cumulative KV-cache exactness gap of q36_fa_full is unchanged"
+  ]
+}

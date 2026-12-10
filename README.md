@@ -7,7 +7,7 @@
 
 已经包含：本地 backend.build 头文件、FPGA HAL、CPU GDN/attention、全部文本量化打包权重、norm、BF16 embedding、GDN参数和tokenizer。没有指向旧工程的运行期symlink。
 
-迁移需保留 `assets/`、`generated/`、`generated_opt/`、`generated_c/`、`generated_c1/`、`generated_moe/`、`generated_gdn_fast/`、`generated_gdn_kn/`、`generated_gdn_km/`、`generated_mtp/`、`runtime/`、`tools/`；可排除 `.git/`、`archive/`、`packed/`（旧原型缓存）、`build/`、`runs/`、`evidence/`。Git不包含assets，需单独复制部署数据。目标机器重新build。
+迁移需保留 `assets/`、`generated/`、`generated_opt/`、`generated_c/`、`generated_c1/`、`generated_moe/`、`generated_gdn_fast/`、`generated_gdn_kn/`、`generated_gdn_km/`、`generated_fa/`、`generated_fa_offload/`、`generated_ln/`、`generated_mtp/`、`runtime/`、`tools/`；可排除 `.git/`、`archive/`、`packed/`（旧原型缓存）、`build/`、`runs/`、`evidence/`。Git不包含assets，需单独复制部署数据。目标机器重新build。
 
 `assets/weights`约16.9GiB（31,141矩阵）；embedding约970MiB；新增 `assets/experts_packed` 为按层索引的专家SSD存储，约15.9GiB。当前保留矩阵文件供CPU对拍，部署需包含两者，不是只复制源码。
 
@@ -115,6 +115,19 @@ OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/compare_gdn_dialogs.py
 ## QWEN3_LN_CPU_LAYERS 开关（新增未提交）
 
 `QWEN3_LN_CPU_LAYERS` 默认 -1：负数表示全部 LN 走 NPU；`N>=0` 表示 decoder 层 0..N 的 LN0/LNQ/LNK/LN1 留 CPU，其余走 NPU；也可用 `--ln-cpu-layers`。Compiler 生成三张 NPU LN 图并 export 到 `generated_ln/`，Demo 的 `runtime/ln.py` + `runtime/ln_io.inc` 负责权重打包与按层选择；主机契约/回归 PASS。板级效果待板卡恢复后验证；详见 **FULL_ATTENTION_NPU_ALIGNMENT.md**。
+
+## 第3节三项 CPU 算术 NPU 化（新增未提交，RESEARCH_ONLY）
+
+`--fa-npu-offload` 把 NPU attention mixer 剩下的三项 host 算术搬到生成的 `backend.build` 图：Q/K per-head RMSNorm（512宽零pad行 + `logical_channels=256`）、analytic partial-RoPE64（`rope_qwen` + 解析 `[cos64|sin64]` pew 表 + qwen 配对重排）、sigmoid 输出门（8192通道 `activate` + `mul`）。Compiler `script/only_hbm/qwen36_fa_offload.py` 生成五张图到 `output_fa_offload/`，需随 `generated_fa_offload/` 部署；`runtime/fa_offload.py` 与 `runtime/fa_offload_io.inc` 只做确定性格式准备/上传/绑定/读回。默认关闭，不改变已验证基线。
+
+```bash
+QWEN3_LN_CPU_LAYERS=30 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/generate.py \
+ --no-mtp --backend fpga --fa-npu-offload --moe-backend batch --moe-prefill-groups \
+ --expert-slots 86 --fpga-wait-seconds 120 --prompt '你好，请用一句话介绍自己。' \
+ --max-new-tokens 64 --output runs/my_fa_offload
+```
+
+同板数值探针 `tools/probe_fa_rope.py`/`tools/probe_fa_offload.py` 与 A/B `tools/compare_fa_offload.py` 已纳入 `tools/verify_gdn_kn.py`；norm/rope/gate 相对 L2 约 0.0059/0.0005/0.0039，offload 与 host 精度路径每步约 0.00389。短对话 8 个 ID/text 与关闭时逐位一致；64-token 长生成两臂 24 个 ID/EOS/text 完全一致。本机短对话 decode 1.128 vs 1.278 TPS、prefill 1.027 vs 1.119 TPS；长生成 decode 1.193 vs 1.322 TPS、prefill 1.157 vs 1.209 TPS（**不宣称提速**，面向低配 CPU 板卡减少 host 算术）。累积 KV cache gap、`QWEN3_LN_CPU_LAYERS=30` 精度配置、100us guard 均不变；完整证据与优先级见 **GDN_NPU_OFFLOAD_AUDIT.md** 3D 节。
 
 ## MTP预测与开关（新增未提交）
 
