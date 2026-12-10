@@ -2,19 +2,18 @@
 """NPU residual/gate merge for the MoE output (audit item 5).
 
 Generated q36_moe_merge graph computes hidden + routed + shared*sigmoid(scalar)
-using the existing 16-segment ACT table. Host only broadcasts the scalar and
-binds addresses; no CPU sigmoid/mul/add on this boundary when enabled.
+with the residual adds and multiply on the NPU. Host computes the scalar sigmoid
+in FP32 exactly, broadcasts it and binds addresses; no CPU mul/add on this
+boundary when enabled.
 """
 import ctypes as C
 import hashlib
 import json
 from pathlib import Path
 import numpy as np
-from runtime.c_activations import table
 from runtime.cpp_math import PTR
 
 ROOT = Path(__file__).resolve().parents[1]
-MOE_MERGE_LUT = 0x0ff90000
 
 
 def verify_moe_merge_manifest():
@@ -38,14 +37,13 @@ class MoeMerge:
         lib = board.lib
         lib.q36_moe_merge_io.argtypes = [C.c_void_p, C.c_void_p] + [PTR] * 5
         lib.q36_moe_merge_io.restype = C.c_int
-        board._dma(0, MOE_MERGE_LUT, data=table('sigmoid'))
         self.calls = 0
 
     def apply(self, hidden, routed, shared, scalar):
         h = np.ascontiguousarray(hidden, dtype=np.float32).reshape(2048)
         r = np.ascontiguousarray(routed, dtype=np.float32).reshape(2048)
         s = np.ascontiguousarray(shared, dtype=np.float32).reshape(2048)
-        g = np.full(2048, float(scalar), dtype=np.float32)
+        g = np.full(2048, 1.0 / (1.0 + np.exp(-float(scalar))), dtype=np.float32)
         out = np.empty(2048, dtype=np.float32)
         self.board._record_native(lambda: self.board.lib.q36_moe_merge_io(
             self.board.handle, self.board.io_handle,

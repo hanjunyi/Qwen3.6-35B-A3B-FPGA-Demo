@@ -7,7 +7,7 @@
   "graph": {
     "name": "q36_moe_merge",
     "header": "q36_moe_merge.h",
-    "sha256": "0651cabb55b6162e9e5b71aa61e75cda2ab786e51a9687eda3c663d8c7ab6718",
+    "sha256": "0bbd27592469ce5b6f8fe59e2b25171f92afd703ef5d7d3a0799bfd69e67b105",
     "inputs": [
       {
         "name": "hidden",
@@ -61,29 +61,18 @@
     "outputs": [
       {
         "name": "output",
-        "symbol": "runtime1",
+        "symbol": "runtime2",
         "offset": 0,
         "shape": [
           1,
           1,
           2048
         ],
-        "address": 234881152,
+        "address": 234881280,
         "bytes_per_port": 128
       }
     ],
-    "parameters": [
-      {
-        "name": "sigmoid",
-        "symbol": "hbm4",
-        "offset": 0,
-        "shape": [
-          1536
-        ],
-        "address": 512,
-        "bytes_per_port": 128
-      }
-    ],
+    "parameters": [],
     "storage": {
       "hbm0": {
         "address": 0,
@@ -99,10 +88,6 @@
       },
       "hbm3": {
         "address": 384,
-        "bytes_per_port": 128
-      },
-      "hbm4": {
-        "address": 512,
         "bytes_per_port": 128
       },
       "runtime0": {
@@ -121,21 +106,19 @@
   },
   "operator_chain": [
     "elementwise add",
-    "activate(sigmoid)",
     "elementwise mul",
     "elementwise add"
   ],
   "heads": {
     "channels": 2048,
-    "sigmoid_table_bytes": 128
+    "scalar_sigmoid": "host FP32 exact, broadcast"
   },
   "storage_symbols": {
     "hbm": [
       "hbm0",
       "hbm1",
       "hbm2",
-      "hbm3",
-      "hbm4"
+      "hbm3"
     ],
     "runtime": [
       "runtime0",
@@ -144,8 +127,7 @@
     ]
   },
   "limitations": [
-    "sigmoid is the 16-segment ACT table, not FP32 sigmoid",
-    "scalar input is a host broadcast of one value to 2048 channels",
+    "scalar input is the host FP32 sigmoid broadcast to 2048 channels",
     "all storage addresses supplied by the Demo bridge"
   ]
 }

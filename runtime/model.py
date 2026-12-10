@@ -273,7 +273,9 @@ class Decoder:
             # Keep the same per-token GEMV reduction as decode; a batched GEMM
             # changes rounding and can amplify through later routed layers.
             scalar=np.array([scalar_weight@row.astype(np.float32) for row in normalized])
-            hidden=(residual+routed+shared*sigmoid(scalar)[:,None]).astype(np.float16).astype(np.float32)
+            hidden=(np.stack([self.merge.apply(residual[t],routed[t],shared[t],scalar[t])
+                              for t in range(len(tokens))]) if self.merge is not None else
+                    (residual+routed+shared*sigmoid(scalar)[:,None]).astype(np.float16).astype(np.float32))
             self.last_routes[layer]=(ids[-1].tolist(),weights[-1].tolist())
             self.stats['moe_total_s']=self.stats.get('moe_total_s',0.)+time.perf_counter()-moe_started
         self.position+=len(tokens);self.stats['tokens']+=len(tokens)

@@ -26,8 +26,12 @@ class CPULinear:
 
 
 class FPGALinear:
-    def __init__(self,assets,board,slots=24,policy='decay_lfu',horizon=16,c1_fused=False,mtp_assets=None):
+    def __init__(self,assets,board,slots=24,policy='decay_lfu',horizon=16,c1_fused=False,mtp_assets=None,npu_act=False):
         self.assets,self.board=assets,board;self.resident={};self.bn={};self.active={}
+        if npu_act:
+            from runtime.moe_act import MoeAct,verify_moe_act_manifest
+            verify_moe_act_manifest()
+            self.act=MoeAct(board)
         self.c1_fused=c1_fused;self.c1_expanded={}
         self.stats={'calls':0,'resident_bytes':0,'resident_load_s':0.,'subgraphs':0}
         cursor=0x00100000
@@ -154,7 +158,8 @@ class FPGALinear:
         from runtime.cpu_math import silu
         pairs=self.board.moe_gate_up_batch(data,params,common_input)
         pairs=(pairs/factors[:,None,None]).astype(np.float16).astype(np.float32)
-        products=silu(pairs[:,0])*pairs[:,1]
+        products=(self.act.apply(pairs[:,0],pairs[:,1]) if hasattr(self,'act')
+                  else silu(pairs[:,0])*pairs[:,1])
         scaled=[self._scaled(row) for row in products]
         return np.stack([d for d,f in scaled]),np.array([f for d,f in scaled],np.float32)
 

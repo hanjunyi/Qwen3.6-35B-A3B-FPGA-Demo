@@ -1,0 +1,98 @@
+{
+  "created_by": "hanjunyi",
+  "schema": "q36-moe-act-v1",
+  "pipeline": "adr -> infer_type -> backend.build -> get_source",
+  "status": "RESEARCH_ONLY",
+  "production_promoted": false,
+  "graph": {
+    "name": "q36_moe_act_mul",
+    "header": "q36_moe_act_mul.h",
+    "sha256": "6a518169516140dfe30789b364509f4d28c0f200cfcc47128eaabda1fb135c14",
+    "inputs": [
+      {
+        "name": "gate",
+        "symbol": "hbm0",
+        "offset": 0,
+        "shape": [
+          1,
+          1,
+          8192
+        ],
+        "address": 0,
+        "bytes_per_port": 512
+      },
+      {
+        "name": "up",
+        "symbol": "hbm2",
+        "offset": 0,
+        "shape": [
+          1,
+          1,
+          8192
+        ],
+        "address": 640,
+        "bytes_per_port": 512
+      }
+    ],
+    "outputs": [
+      {
+        "name": "product",
+        "symbol": "runtime0",
+        "offset": 0,
+        "shape": [
+          1,
+          1,
+          8192
+        ],
+        "address": 234881024,
+        "bytes_per_port": 512
+      }
+    ],
+    "parameters": [
+      {
+        "name": "silu",
+        "symbol": "hbm1",
+        "offset": 0,
+        "shape": [
+          1536
+        ],
+        "address": 512,
+        "bytes_per_port": 128
+      }
+    ],
+    "storage": {
+      "hbm0": {
+        "address": 0,
+        "bytes_per_port": 512
+      },
+      "hbm1": {
+        "address": 512,
+        "bytes_per_port": 128
+      },
+      "hbm2": {
+        "address": 640,
+        "bytes_per_port": 512
+      },
+      "runtime0": {
+        "address": 234881024,
+        "bytes_per_port": 512
+      },
+      "runtime1": {
+        "address": 234881536,
+        "bytes_per_port": 512
+      }
+    }
+  },
+  "channels": 8192,
+  "items_per_call": 16,
+  "operator_chain": [
+    "activate(silu)",
+    "elementwise mul",
+    "elementwise mul"
+  ],
+  "limitations": [
+    "16-segment ACT table approximates FP32 SiLU (30b ops->act analogue)",
+    "all storage addresses supplied by the Demo bridge",
+    "not bit-exact with the CPU silu(gate)*up path"
+  ]
+}

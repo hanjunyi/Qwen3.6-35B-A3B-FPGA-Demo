@@ -40,7 +40,7 @@ def main():
     run('build', [sys.executable, '-I', str(ROOT / 'tools/build.py')], 'build')
     for name in ['test_gdn_kn.py', 'test_gdn_kn_pack.py', 'test_gdn_zero_padding.py', 'test_c_full_contract.py', 'test_c_state_reset.py',
                  'test_c_validation.py', 'test_cpu_math.py', 'test_layout.py',
-                 'test_compiled_schedule.py', 'test_act_table.py','test_fa_device.py','test_fa_offload.py','test_alignment_wave13.py','test_gdn_alignment_wave15.py','test_ln_switch.py', 'test_deployment.py']:
+                 'test_compiled_schedule.py', 'test_act_table.py','test_fa_device.py','test_fa_offload.py','test_alignment_wave13.py','test_gdn_alignment_wave15.py','test_moe_alignment_wave17.py','test_ln_switch.py', 'test_deployment.py']:
         run(name[:-3], [sys.executable, '-I', str(ROOT / 'tests' / name)], 'unit')
     run('ticket_chronology', [sys.executable, '-I', str(ROOT / 'tools/verify_gdn_tickets.py'),
                               '--output', str(output / 'ticket_chronology.json')], 'unit')
@@ -56,6 +56,10 @@ def main():
                                        '--tokens', '8', '--output', str(output / 'board_zero_padding_ab.json')]),
             ('kv_gap_diagnostic', [sys.executable, '-I', str(ROOT / 'tools/diagnose_fa_kv.py'),
                                    '--steps', '4', '--output', str(output / 'kv_gap_diagnostic.json')]),
+            ('expert_cache_verify', [sys.executable, '-I', str(ROOT / 'tools/verify_expert_cache.py'),
+                                     '--output', str(output / 'expert_cache_verify.json')]),
+            ('moe_act_ab', [sys.executable, '-I', str(ROOT / 'tools/compare_moe_act.py'),
+                            '--output', str(output / 'moe_act_ab.json')]),
             ('moe_merge_ab', [sys.executable, '-I', str(ROOT / 'tools/compare_moe_merge.py'),
                               '--output', str(output / 'moe_merge_ab.json')]),
             ('fa_cumulative_diagnostic', [sys.executable, '-I', str(ROOT / 'tools/compare_fa_cumulative.py'),

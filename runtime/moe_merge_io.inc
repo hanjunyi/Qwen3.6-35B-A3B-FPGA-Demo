@@ -1,8 +1,8 @@
 // Created by hanjunyi
 // Native bridge for the generated MoE residual/gate merge graph. Four 2048-wide
-// features plus the 128B sigmoid table; output read back once.
+// features; the scalar input is the host FP32 sigmoid broadcast to 2048 channels.
+// Output read back once.
 static constexpr uint64_t MOE_MERGE_INPUT=0x0ff60000,MOE_MERGE_INPUT_STRIDE=0x1000;
-static constexpr uint64_t MOE_MERGE_LUT=0x0ff90000;
 static constexpr uint64_t MOE_MERGE_SCRATCH=0x0fba0000,MOE_MERGE_SCRATCH_STRIDE=0x1000;
 static constexpr uint64_t MOE_MERGE_OUTPUT=0x0fbb0000;
 
@@ -19,7 +19,7 @@ extern "C" int q36_moe_merge_io(HANDLE h,void* opaque,const float* hidden,
             inputs[i]=MOE_MERGE_INPUT+uint64_t(i)*MOE_MERGE_INPUT_STRIDE;
             q36_upload_feature(io,data[i],2048,inputs[i]);
         }
-        uint64_t params[3]={MOE_MERGE_LUT,MOE_MERGE_SCRATCH,
+        uint64_t params[2]={MOE_MERGE_SCRATCH,
                             MOE_MERGE_SCRATCH+MOE_MERGE_SCRATCH_STRIDE};
         uint64_t outputs[1]={MOE_MERGE_OUTPUT};
         auto tick=std::chrono::steady_clock::now();

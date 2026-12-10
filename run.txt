@@ -184,3 +184,13 @@ run.json的optimization用start_fence=posted_write_readback标识（不再有sta
 验收命令（与已提交基线同条件，8ID/text应一致）：
 QWEN3_LN_CPU_LAYERS=30 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/generate.py --no-mtp --backend fpga --moe-backend batch --moe-prefill-groups --expert-slots 86 --fpga-wait-seconds 120 --prompt '你好，请用一句话介绍自己。' --max-new-tokens 8 --output runs/my_cleanup
 实测 decode1.838/prefill1.679 TPS；全套回归/tmp/vkn_cleanup/SUMMARY.json PASS。历史命令中guard相关参数已失效；详情WAVE16_GUARD_CLEANUP.md；未commit/push。
+
+MoE对齐第十七次（新增未提交）：逐槽cache校验 + NPU ACT/MUL图 + merge修正与prefill覆盖。
+Compiler python3 script/only_hbm/qwen36_moe_act.py 生成output_moe_act/；export到generated_moe_act/；qwen36_moe_merge.py改为host精确sigmoid广播(去掉ACT近似)。
+--expert-cache-verify-limit N 限次逐槽读回校验（默认0关）；--moe-npu-act（默认关）走NPU SiLU(gate)*up；--moe-npu-merge（默认关）现覆盖prefill+decode。
+验收命令（默认路径，速度复核）：
+QWEN3_LN_CPU_LAYERS=30 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/generate.py --no-mtp --backend fpga --moe-backend batch --moe-prefill-groups --expert-slots 86 --fpga-wait-seconds 120 --prompt '你好，请用一句话介绍自己。' --max-new-tokens 64 --output runs/my_moe17
+实验对照：加--moe-npu-act或--moe-npu-merge（换输出目录）；IDs/EOS/text均与默认一致。
+板级：python3 -I tools/verify_expert_cache.py --output evidence/my_cache_verify.json；python3 -I tools/compare_moe_act.py --output evidence/my_moe_act.json；python3 -I tools/compare_moe_merge.py --output evidence/my_merge.json
+实测长生成默认 decode1.909/prefill1.665 TPS，ACT 1.705/1.561，merge 1.602/1.424（本机CPU强，实验路径更慢，价值在低配板减少host算术）。
+30b routing/top8与跨block常驻数据流核对结论见WAVE17_MOE_ALIGNMENT.md；全套回归/tmp/vkn_wave17/SUMMARY.json PASS；未commit/push。

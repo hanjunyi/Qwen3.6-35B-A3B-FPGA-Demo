@@ -22,6 +22,8 @@ def main():
     p.add_argument('--backend',choices=['cpu','fpga'],default='fpga')
     p.add_argument('--ln-cpu-layers',type=int,default=None,
                    help='QWEN3_LN_CPU_LAYERS: -1 (default/env) = all LN on NPU; N>=0 keeps decoder layers 0..N LN on CPU')
+    p.add_argument('--moe-npu-act',action=argparse.BooleanOptionalAction,default=False,
+                   help='NPU SiLU(gate)*up graph (30b ops->act/elem_mul analogue); default: exact CPU SiLU')
     p.add_argument('--moe-npu-merge',action=argparse.BooleanOptionalAction,default=False,
                    help='NPU residual/gate merge graph (default: host sigmoid/mul/add)')
     p.add_argument('--fa-npu-offload',action=argparse.BooleanOptionalAction,default=False,
@@ -36,6 +38,8 @@ def main():
     p.add_argument('--fpga-wait-seconds',type=float,default=0,
                    help='Wait up to this many seconds for another FPGA job (0: fail immediately)')
     p.add_argument('--cache-policy',choices=['lru','lfu','window_lfu','decay_lfu'],default='decay_lfu')
+    p.add_argument('--expert-cache-verify-limit',type=int,default=0,
+                   help='Diagnostic: read back and verify the first N loaded cache slot sets (30b-style; default0 off)')
     p.add_argument('--cache-horizon',type=int,default=16)
     p.add_argument('--prefill-chunk',type=int,default=32)
     p.add_argument('--serial-prefill',action='store_true',help='Reference token-serial path instead of expert grouping')
@@ -65,6 +69,12 @@ def main():
     ln_cpu_layers=parse_ln_cpu_layers(args.ln_cpu_layers)
     if args.attention_backend=='device' and (args.backend!='fpga' or args.python_io):
         raise ValueError('NPU attention requires FPGA native I/O')
+    if args.moe_npu_act and (args.backend!='fpga' or args.python_io or args.moe_backend=='serial'):
+        raise ValueError('--moe-npu-act requires FPGA native I/O and a batch/device MoE backend')
+    if args.moe_npu_act:
+        from runtime.moe_act import verify_moe_act_manifest
+        verify_moe_act_manifest()
+        print('MoE NPU ACT/MUL: EXPERIMENTAL 16-segment ACT table; default CPU SiLU unchanged',flush=True)
     if args.moe_npu_merge and (args.backend!='fpga' or args.python_io):
         raise ValueError('--moe-npu-merge requires FPGA native I/O')
     if args.moe_npu_merge:
@@ -182,7 +192,9 @@ def main():
                     print('DIAGNOSTIC: F2W CSR burst expanded to per-register CSB_Write',flush=True)
                 if args.gdn_kn_expand_mvm_burst:
                     print('DIAGNOSTIC: MVM CSR burst expanded to 33x CSB_Write',flush=True)
-            provider=FPGALinear(assets,board,args.expert_slots,args.cache_policy,args.cache_horizon,c1_fused=args.gdn_backend=='c1-fused',mtp_assets=mtp_assets)
+            provider=FPGALinear(assets,board,args.expert_slots,args.cache_policy,args.cache_horizon,c1_fused=args.gdn_backend=='c1-fused',mtp_assets=mtp_assets,npu_act=args.moe_npu_act)
+            if not 0<=args.expert_cache_verify_limit<=1000:raise ValueError('--expert-cache-verify-limit must be0..1000')
+            provider.cache.verify_limit=args.expert_cache_verify_limit
             report['optimization']={'native_io':not args.python_io,'debug_clear':args.debug_clear,
                                     'hardware_argmax':not args.python_io and not args.full_logits,
                                     'fused_experts':args.fused_experts,'moe_backend':args.moe_backend,
@@ -193,10 +205,12 @@ def main():
                                     'attention_backend':args.attention_backend,
                                     'fa_npu_offload':args.fa_npu_offload,
                                     'moe_npu_merge':args.moe_npu_merge,
+                                    'moe_npu_act':args.moe_npu_act,
                                     'ln_cpu_layers':ln_cpu_layers,
                                     'gdn_backend':args.gdn_backend,
                                     'gdn_kn_witness':args.gdn_kn_witness,
                                     'expert_slots':args.expert_slots,
+                                    'expert_cache_verify_limit':args.expert_cache_verify_limit,
                                     'prefill_chunk':args.prefill_chunk,
                                     'mtp':args.mtp}
             print(f'HBM CACHE: {args.expert_slots}/{provider.max_slots} slots/layer, policy={args.cache_policy}, shared experts resident',flush=True)

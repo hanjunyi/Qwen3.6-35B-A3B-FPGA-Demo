@@ -1,6 +1,7 @@
 # Created by hanjunyi
 """Complete routed experts in per-layer HBM slots; shared experts are not here."""
 import time
+import numpy as np
 from runtime.expert_policy import ExpertPolicy
 from runtime.expert_store import ExpertStore
 
@@ -17,7 +18,11 @@ class ExpertCache:
         self.policy=ExpertPolicy(slots,kind,horizon,layers=layers);self.store=ExpertStore(assets,self.stride,layers=layers,prefix=prefix)
         self.events=[];self.poisoned=False;self.phase='decode';self.position=0
         self.stats={'expert_hits':0,'expert_misses':0,'evictions':0,'bypasses':0,
-                    'upload_bytes':0,'dma_groups':0,'prefill_unique_experts':0}
+                    'upload_bytes':0,'dma_groups':0,'prefill_unique_experts':0,
+                    'verify_calls':0,'verify_slots':0,'verify_bytes':0,'verify_mismatches':0}
+        # 30b QWEN3_EXPERT_CACHE_VERIFY analogue: bounded readback of resident
+        # cache slots against the indexed SSD records, for the first N loads.
+        self.verify_limit=0;self.verify_calls=0
     def close(self):self.store.close()
     def address(self,layer,slot):
         return self.base+(layer*self.slots+slot)*self.stride if slot<self.slots else self.staging+(slot-self.slots)*self.stride
@@ -32,6 +37,32 @@ class ExpertCache:
                 block=data[:,first:end].reshape(32,(end-first)*self.stride)
                 self.board.upload_aligned(block,self.address(layer,batch[first][1]))
                 self.stats['upload_bytes']+=block.nbytes;self.stats['dma_groups']+=1;first=end
+    def verify(self,layer,slots,reader=None):
+        """Read back HBM cache slots and compare with the packed SSD records.
+
+        Pure diagnostic: no silent fallback, no policy mutation. A mismatch
+        poisons the session. `slots` maps expert id -> slot index.
+        """
+        if self.poisoned:raise RuntimeError('Expert cache invalid after failed I/O')
+        read=(reader or (lambda local,n:self.board.read_ports(local,n)))
+        checked=0;mismatched=0;first=None;checked_bytes=0
+        for expert,slot in sorted(slots.items(),key=lambda kv:self.address(layer,kv[1])):
+            expected=np.ascontiguousarray(self.store.read(layer,[int(expert)])[:,0,:self.store.record_bytes]).copy()
+            actual=read(self.address(layer,int(slot)),self.stride)
+            got=np.asarray(actual,dtype=np.uint8).reshape(32,self.stride)[:,:self.store.record_bytes]
+            checked_bytes+=got.nbytes
+            if not np.array_equal(got,expected):
+                mismatched+=1
+                if first is None:
+                    diff=np.flatnonzero(np.any(got!=expected,axis=0))
+                    first={'expert':int(expert),'slot':int(slot),'byte_offset':int(diff[0]) if diff.size else None}
+            checked+=1
+        self.stats['verify_calls']+=1;self.stats['verify_slots']+=checked
+        self.stats['verify_bytes']+=checked_bytes;self.stats['verify_mismatches']+=mismatched
+        result={'layer':layer,'checked_slots':checked,'mismatched_slots':mismatched,
+                'bytes_checked':checked_bytes,'first_mismatch':first}
+        if mismatched:self.poisoned=True;raise RuntimeError('Expert cache slot verify failed: '+str(result))
+        return result
     def load(self,layer,ids):
         if self.poisoned:raise RuntimeError('Expert cache invalid after failed I/O')
         plan=self.policy.begin(layer,ids);tick=time.perf_counter()
@@ -49,7 +80,11 @@ class ExpertCache:
             read_s=self.store.stats['read_s']-read_before['read_s'],
             upload_bytes=self.stats['upload_bytes']-upload_before,dma_groups=self.stats['dma_groups']-groups_before,
             seconds=time.perf_counter()-tick))
-        return {e:self.address(layer,s) for e,s in plan.slots.items()}
+        addresses={e:self.address(layer,s) for e,s in plan.slots.items()}
+        if self.verify_calls<self.verify_limit:
+            self.verify_calls+=1
+            self.verify(layer,{e:plan.slots[e] for e in plan.ids if e in plan.slots})
+        return addresses
     def prefill(self,layer,routes,execute,execute_many=None):
         """Policy follows token order; each union expert is physically executed once.
 
