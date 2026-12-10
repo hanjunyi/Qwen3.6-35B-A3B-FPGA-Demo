@@ -38,6 +38,8 @@ def main():
     p.add_argument('--fpga-wait-seconds',type=float,default=0,
                    help='Wait up to this many seconds for another FPGA job (0: fail immediately)')
     p.add_argument('--cache-policy',choices=['lru','lfu','window_lfu','decay_lfu'],default='decay_lfu')
+    p.add_argument('--expert-cache-pool',default=None,
+                   help='Optional per-layer expert slot plan JSON (same total HBM budget; default: uniform slots)')
     p.add_argument('--expert-cache-verify-limit',type=int,default=0,
                    help='Diagnostic: read back and verify the first N loaded cache slot sets (30b-style; default0 off)')
     p.add_argument('--cache-horizon',type=int,default=16)
@@ -192,7 +194,13 @@ def main():
                     print('DIAGNOSTIC: F2W CSR burst expanded to per-register CSB_Write',flush=True)
                 if args.gdn_kn_expand_mvm_burst:
                     print('DIAGNOSTIC: MVM CSR burst expanded to 33x CSB_Write',flush=True)
-            provider=FPGALinear(assets,board,args.expert_slots,args.cache_policy,args.cache_horizon,c1_fused=args.gdn_backend=='c1-fused',mtp_assets=mtp_assets,npu_act=args.moe_npu_act)
+            pool=None
+            if args.expert_cache_pool:
+                plan=json.loads(Path(args.expert_cache_pool).read_text())
+                if plan.get('schema')!='q36-expert-pool-v1':raise ValueError('Unsupported expert pool plan')
+                pool=[int(x) for x in plan['slots']]
+                if len(pool)!=40:raise ValueError('Expert pool plan must cover 40 layers')
+            provider=FPGALinear(assets,board,args.expert_slots,args.cache_policy,args.cache_horizon,c1_fused=args.gdn_backend=='c1-fused',mtp_assets=mtp_assets,npu_act=args.moe_npu_act,pool=pool)
             if not 0<=args.expert_cache_verify_limit<=1000:raise ValueError('--expert-cache-verify-limit must be0..1000')
             provider.cache.verify_limit=args.expert_cache_verify_limit
             report['optimization']={'native_io':not args.python_io,'debug_clear':args.debug_clear,
@@ -211,6 +219,7 @@ def main():
                                     'gdn_kn_witness':args.gdn_kn_witness,
                                     'expert_slots':args.expert_slots,
                                     'expert_cache_verify_limit':args.expert_cache_verify_limit,
+                                    'expert_cache_pool':args.expert_cache_pool,
                                     'prefill_chunk':args.prefill_chunk,
                                     'mtp':args.mtp}
             print(f'HBM CACHE: {args.expert_slots}/{provider.max_slots} slots/layer, policy={args.cache_policy}, shared experts resident',flush=True)

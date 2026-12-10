@@ -200,3 +200,10 @@ run.json增io_breakdown，工具python3 -I tools/profile_expert_io.py --runs <ru
 基线分解(dma_s19.004s)：expert_upload 8.001s/42.1%、feature_upload 3.674s、result_read 3.648s、other 2.106s；SSD preadv仅0.549s，瓶颈是专家H2C大块DMA与小DMA调用开销，不是流式SSD读。
 合批开关--expert-dma-coalesce与multi helper已撤回（生成图对hbm输入有隐含stride假设，紧凑/覆盖式合批使IDs分叉、字节放大）；契约tests/test_expert_io_wave19.py防回流。
 验收命令同2.019基线，全套回归/tmp/vkn_wave19/SUMMARY.json PASS；详情WAVE19_EXPERT_IO.md；未commit/push。
+
+第二十次（新增未提交）：缓存策略A/B + per-layer槽池（默认关闭）。
+策略6臂IDs/text全一致、miss 3445~3449几乎不变，调参不是提速方向；层间miss 59~172(3倍差异)。
+--expert-cache-pool <plan.json> 可选per-layer槽分配，plan生成：python3 -I tools/build_expert_pool_plan.py --sources <expert_cache.json,...> --output evidence/my_plan.json。
+A/B：python3 -I tools/compare_cache_policy.py --output evidence/my_policy_ab；python3 -I tools/compare_expert_pool.py --plan evidence/expert_pool_plan_v1.json --output evidence/my_pool_ab。
+池化同板IDs/text一致PASS但miss 3449→3447、上传字节-0.03%，无实质收益；保留RESEARCH_ONLY可选能力。全套回归/tmp/vkn_wave20/SUMMARY.json PASS。
+剩余方向见WAVE20_CACHE_POOL.md；未commit/push。

@@ -118,6 +118,10 @@ OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/compare_gdn_dialogs.py
 
 `QWEN3_LN_CPU_LAYERS` 默认 -1：负数表示全部 LN 走 NPU；`N>=0` 表示 decoder 层 0..N 的 LN0/LNQ/LNK/LN1 留 CPU，其余走 NPU；也可用 `--ln-cpu-layers`。Compiler 生成三张 NPU LN 图并 export 到 `generated_ln/`，Demo 的 `runtime/ln.py` + `runtime/ln_io.inc` 负责权重打包与按层选择；主机契约/回归 PASS。板级效果待板卡恢复后验证；详见 **FULL_ATTENTION_NPU_ALIGNMENT.md**。
 
+## 缓存策略 A/B 与 per-layer 槽池（新增未提交）
+
+`tools/compare_cache_policy.py` 六臂同板对照显示策略/horizon 不改 miss（3445~3449）、IDs/text 全一致；`--expert-cache-pool`（默认关闭）按层热点重分配槽位，同板 PASS 但 miss 几乎不变，保留为 RESEARCH_ONLY 可选能力。详见 **WAVE20_CACHE_POOL.md**。
+
 ## 专家 I/O 分类计时（新增未提交）
 
 `run.json` 增 `io_breakdown`，`tools/profile_expert_io.py` 输出 DMA 分类耗时；实测瓶颈为专家记录 H2C 8.001s(42.1%) 与小 DMA 调用开销(约50%)，SSD preadv 仅 0.549s。小 DMA 合批方案经三次同板 A/B 失败后已撤回。详见 **WAVE19_EXPERT_IO.md**。

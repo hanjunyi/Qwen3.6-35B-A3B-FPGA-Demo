@@ -7,15 +7,22 @@ from runtime.expert_store import ExpertStore
 
 
 class ExpertCache:
-    def __init__(self, assets, board, base, slots=24, kind='decay_lfu', horizon=16, layers=40, prefix='block00'):
+    def __init__(self, assets, board, base, slots=24, kind='decay_lfu', horizon=16, layers=40, prefix='block00', pool=None):
         self.board=board;self.base=base;self.slots=slots;self.layers=layers
+        self.pool=list(pool) if pool is not None else None
         sizes=[assets.manifest['weights'][prefix+'.mlp.experts.0.'+p]['bytes_per_port']
                for p in ['gate_proj','up_proj','down_proj']]
         self.sizes=sizes;self.offsets=[0,sizes[0],sizes[0]+sizes[1]]
         self.stride=(sum(sizes)+4095)//4096*4096
         self.staging=base+layers*slots*self.stride;self.end=self.staging+8*self.stride
         if self.end>0x0d000000:raise MemoryError('Expert cache exceeds reserved HBM budget')
-        self.policy=ExpertPolicy(slots,kind,horizon,layers=layers);self.store=ExpertStore(assets,self.stride,layers=layers,prefix=prefix)
+        self.slots_by_layer=self.pool or [slots]*layers
+        if len(self.slots_by_layer)!=layers or sum(self.slots_by_layer)>layers*slots:
+            raise ValueError('Invalid expert cache pool plan')
+        self.cumulative=[];total=0
+        for count in self.slots_by_layer:self.cumulative.append(total);total+=count
+        self.policy=ExpertPolicy(self.slots_by_layer,kind,horizon,layers=layers);self.store=ExpertStore(assets,self.stride,layers=layers,prefix=prefix)
+        self.staging_slot=self.policy.slots
         self.events=[];self.poisoned=False;self.phase='decode';self.position=0
         self.stats={'expert_hits':0,'expert_misses':0,'evictions':0,'bypasses':0,
                     'upload_bytes':0,'dma_groups':0,'prefill_unique_experts':0,
@@ -25,7 +32,9 @@ class ExpertCache:
         self.verify_limit=0;self.verify_calls=0
     def close(self):self.store.close()
     def address(self,layer,slot):
-        return self.base+(layer*self.slots+slot)*self.stride if slot<self.slots else self.staging+(slot-self.slots)*self.stride
+        # Bypass/staging slots are numbered from the configured budget (self.slots).
+        if slot>=self.staging_slot:return self.staging+(slot-self.staging_slot)*self.stride
+        return self.base+(self.cumulative[layer]+slot)*self.stride
     def _upload(self,layer,records):
         records=sorted(records,key=lambda x:self.address(layer,x[1]))
         for start in range(0,len(records),8):
@@ -114,8 +123,8 @@ class ExpertCache:
                      if e in needed and e not in computed])
             missing=sorted(needed-computed)
             for first in range(0,len(missing),8):
-                batch=missing[first:first+8];self._upload(layer,[(e,self.slots+i) for i,e in enumerate(batch)])
-                compute([(e,self.address(layer,self.slots+i)) for i,e in enumerate(batch)])
+                batch=missing[first:first+8];self._upload(layer,[(e,self.staging_slot+i) for i,e in enumerate(batch)])
+                compute([(e,self.address(layer,self.staging_slot+i)) for i,e in enumerate(batch)])
             if computed!=needed:raise RuntimeError('Grouped prefill omitted an expert')
         except BaseException:self.poisoned=True;raise
         self.policy=candidate;self.stats['prefill_unique_experts']+=len(needed)

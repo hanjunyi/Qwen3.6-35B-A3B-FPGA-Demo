@@ -26,7 +26,7 @@ class CPULinear:
 
 
 class FPGALinear:
-    def __init__(self,assets,board,slots=24,policy='decay_lfu',horizon=16,c1_fused=False,mtp_assets=None,npu_act=False):
+    def __init__(self,assets,board,slots=24,policy='decay_lfu',horizon=16,c1_fused=False,mtp_assets=None,npu_act=False,pool=None):
         self.assets,self.board=assets,board;self.resident={};self.bn={};self.active={}
         if npu_act:
             from runtime.moe_act import MoeAct,verify_moe_act_manifest
@@ -60,7 +60,7 @@ class FPGALinear:
         self.max_slots=(0x0d000000-cache_base-8*expert_stride-mtp_bytes)//(40*expert_stride)
         if not 8<=slots<=self.max_slots:
             raise ValueError(f'--expert-slots must be8..{self.max_slots} for the current HBM layout')
-        self.cache=ExpertCache(assets,board,cache_base,slots,policy,horizon)
+        self.cache=ExpertCache(assets,board,cache_base,slots,policy,horizon,pool=pool)
         tick=time.perf_counter()
         try:
             for name,address in self.resident.items():
@@ -98,7 +98,8 @@ class FPGALinear:
         self.layout={'resident_start':0x00100000,'resident_end':cursor,'expert_cache_base':cache_base,
                      'expert_slots_per_layer':slots,'max_expert_slots_per_layer':self.max_slots,'expert_slot_bytes_per_port':self.cache.stride,
                      'staging_base':self.cache.staging,'cache_end':self.cache.end,'scratch_base':0x0e000000,
-                     'shared_experts':'resident; always executed; never routed/evicted','policy':policy}
+                     'shared_experts':'resident; always executed; never routed/evicted','policy':policy,
+                     'expert_pool_plan':self.cache.slots_by_layer}
         if mtp_assets is not None:
             self.layout['mtp_start']=self.cache.end
             self.layout['mtp_end']=self.cache.end+mtp_bytes

@@ -26,11 +26,18 @@ class Plan:
 
 class ExpertPolicy:
     def __init__(self, slots=24, kind='decay_lfu', horizon=16, layers=40, experts=256):
-        if not 8 <= slots <= experts or kind not in ('lru','lfu','window_lfu','decay_lfu') or horizon < 1:
+        # slots may be a scalar (uniform) or a per-layer pool plan (list).
+        plan=[int(slots)]*layers if isinstance(slots,int) else [int(x) for x in slots]
+        if len(plan)!=layers or any(not 8<=x<=experts for x in plan) or \
+           kind not in ('lru','lfu','window_lfu','decay_lfu') or horizon < 1:
             raise ValueError('Invalid expert policy configuration')
-        self.slots,self.kind,self.horizon,self.experts=slots,kind,horizon,experts
-        self.layers=[dict(tags=[-1]*slots, ages=[0]*slots, freq=[0]*experts,
-                          requests=0, clock=0, history=deque()) for _ in range(layers)]
+        # Staging/bypass slot numbers start at the configured slot budget so the
+        # cache can distinguish them even when a layer has fewer slots.
+        self.slots=int(slots) if isinstance(slots,int) else max(plan)
+        self.slots_by_layer=plan
+        self.kind,self.horizon,self.experts=kind,horizon,experts
+        self.layers=[dict(tags=[-1]*plan[layer], ages=[0]*plan[layer], freq=[0]*experts,
+                          requests=0, clock=0, history=deque()) for layer in range(layers)]
         self.pending=None
 
     def begin(self, layer, ids):
