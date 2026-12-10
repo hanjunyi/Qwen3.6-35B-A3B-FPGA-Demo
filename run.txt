@@ -156,3 +156,13 @@ QWEN3_LN_CPU_LAYERS=30 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools
 第3项核对：最大边界conv→SiLU在c-full-stage/c-k-narrow已是单图融合，再串一层实验A/B FAIL已撤回；剩余边界需dlavm layout算子（reshape/split在infer_type报错）。
 第4项候选：generated_fa_cumulative新图(6步、host管理cache权重)+tools/compare_fa_cumulative.py，5种布局step0即失败，proven=false；旧图preload诊断tools/probe_fa_cache_layout.py亦未证明。RESEARCH_ONLY、无CLI开关、默认不变。
 部署需带generated_fa_cumulative/、generated_moe_merge/与新runtime源；详情WAVE13_ALIGNMENT.md；未commit/push。
+
+对齐第十四次（新增未提交，RESEARCH_ONLY诊断）：
+按用户授权只读拷贝核对30b QGM_BIND_g_*[48]/per-slot生成图、工程5 AUX、dlavm strides语义；Compiler新增python3 script/only_hbm/qwen36_fa_slots.py生成output_fa_slots/10张slot图，export到generated_fa_slots/。
+板上实测cache引擎布局：ch=g*512+p*16+lane, g=(h*4+d//32)*128+((d//16)&1)+2*(t//32), p=t%32, lane=d%16；证据evidence/fa_cache_mapping2_v2.json。
+第4项5条修复路径（preload/新cumulative图/per-slot图/batch生成步调度/分步定位）均proven=false，step1 gap仍在；生产桥已恢复q36_fa_full_bind，slot图仅诊断q36_fa_slot_io。
+第3项剩余边界需dlavm可合成HBM layout算子，本轮未完成；详情WAVE14_ALIGNMENT.md。
+验收命令（已提交基线，短对话应8ID一致）：
+QWEN3_LN_CPU_LAYERS=30 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/generate.py --no-mtp --backend fpga --moe-backend batch --moe-prefill-groups --expert-slots 86 --fpga-wait-seconds 120 --prompt '你好，请用一句话介绍自己。' --max-new-tokens 8 --output runs/my_wave14
+诊断：python3 -I tools/compare_fa_slots.py --steps 4 --output evidence/my_fa_slots.json；python3 -I tools/compare_fa_batch.py --steps 4 --output evidence/my_fa_batch.json
+部署需带generated_fa_slots/；全套回归/tmp/vkn_wave14/SUMMARY.json PASS；未commit/push。

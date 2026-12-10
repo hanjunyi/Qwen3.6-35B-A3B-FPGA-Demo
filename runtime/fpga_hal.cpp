@@ -200,6 +200,7 @@ static int DDR_Write_bin(HANDLE&, const char*, uint64_t, uint64_t) {
 #include "../generated_gdn_kn/bindings_gdn_kn.h"
 #include "../generated_gdn_km/bindings_gdn_km.h"
 #include "../generated_fa/bindings_fa.h"
+#include "../generated_fa_slots/bindings_fa_slots.h"
 #include "../generated_fa_offload/bindings_fa_offload.h"
 #include "../generated_fa_cumulative/bindings_fa_cumulative.h"
 #include "../generated_moe_merge/bindings_moe_merge.h"

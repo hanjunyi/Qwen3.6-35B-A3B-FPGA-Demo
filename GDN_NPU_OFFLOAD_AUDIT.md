@@ -102,7 +102,7 @@ Compiler `script/only_hbm/qwen36_fa_offload.py` 用同一条 `adr -> infer_type 
 
 1. `c-k-narrow` + `--gdn-fast-start`（已是NPU GDN主链，避免方案A的CPU FP32核心）；`QWEN3_LN_CPU_LAYERS=30` 是当前验证过的精度配置。
 2. ~~把 Q/K norm、partial-RoPE64、sigmoid输出门三项CPU算术迁到NPU~~ **已完成（见3D）**，同板数值对拍与短对话ID一致；默认仍关闭，`--fa-npu-offload` 显式启用，未推广为默认。
-3. ~~做第2A-1的"无host重排GDN常驻链"~~ 核对结论：最大边界（conv→SiLU）在 `c-full-stage`/`c-k-narrow` 已是单图融合；再串一层的实验 A/B FAIL 已撤回，剩余边界需要 dlavm layout 算子，见 WAVE13_ALIGNMENT.md 第2节。
+3. ~~做第2A-1的"无host重排GDN常驻链"~~ 最大边界已单图融合；拷贝核对 30b/工程5/dlavm 后确认剩余边界需要可合成的 HBM layout/stride 算子，`adr.reshape`/`split` 在 infer_type 失败，见 WAVE14_ALIGNMENT.md 第3节。
 4. ~~修累积KV cache~~ 两条候选路径（旧图 host 补 cache 平面、新 host-managed 生成步调度图）同板实测均 `proven=false`，gap 未变，见 WAVE13_ALIGNMENT.md 第3节；需要 30b 级 per-slot 地址计划证据。
 5. MoE 侧 residual/gate 合并已 NPU 化并通过同板 A/B（`--moe-npu-merge`，实验路径，末 token 有差异）；`silu(gate)*up`、top8/加权合并仍精度未验收，见 WAVE13_ALIGNMENT.md 第4节。
 

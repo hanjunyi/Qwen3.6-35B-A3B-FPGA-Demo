@@ -1,0 +1,1734 @@
+{
+  "created_by": "hanjunyi",
+  "schema": "q36-fa-slots-v1",
+  "pipeline": "adr -> infer_type -> backend.build -> get_source",
+  "status": "RESEARCH_ONLY",
+  "production_promoted": false,
+  "architecture": "30b-style per-slot generated graphs with static cache address plans",
+  "slots": 10,
+  "cache_base": 264241152,
+  "cache_slot_stride": 131072,
+  "cache_size": 2048,
+  "graphs": [
+    {
+      "name": "q36_fa_slot00",
+      "header": "q36_fa_slot00.h",
+      "sha256": "d89d3ee527da27ab6250d2b836907b1c1f35fb796c13923a7a28758464d2b8f2",
+      "inputs": [
+        {
+          "name": "q0",
+          "symbol": "hbm0",
+          "offset": 0,
+          "shape": [
+            16,
+            "token",
+            128
+          ],
+          "address": 0,
+          "bytes_per_port": 262144
+        },
+        {
+          "name": "k0",
+          "symbol": "hbm1",
+          "offset": 0,
+          "shape": [
+            2,
+            "token",
+            128
+          ],
+          "address": 262144,
+          "bytes_per_port": 65536
+        },
+        {
+          "name": "q1",
+          "symbol": "hbm2",
+          "offset": 0,
+          "shape": [
+            16,
+            "token",
+            128
+          ],
+          "address": 327680,
+          "bytes_per_port": 262144
+        },
+        {
+          "name": "k1",
+          "symbol": "hbm3",
+          "offset": 0,
+          "shape": [
+            2,
+            "token",
+            128
+          ],
+          "address": 589824,
+          "bytes_per_port": 65536
+        },
+        {
+          "name": "v0",
+          "symbol": "hbm4",
+          "offset": 0,
+          "shape": [
+            2,
+            "token",
+            128
+          ],
+          "address": 655360,
+          "bytes_per_port": 65536
+        },
+        {
+          "name": "v1",
+          "symbol": "hbm5",
+          "offset": 0,
+          "shape": [
+            2,
+            "token",
+            128
+          ],
+          "address": 720896,
+          "bytes_per_port": 65536
+        }
+      ],
+      "outputs": [
+        {
+          "name": "context0",
+          "symbol": "runtime3",
+          "offset": 0,
+          "shape": [
+            16,
+            "token",
+            128
+          ],
+          "address": 260046848,
+          "bytes_per_port": 262144
+        },
+        {
+          "name": "context1",
+          "symbol": "runtime4",
+          "offset": 0,
+          "shape": [
+            16,
+            "token",
+            128
+          ],
+          "address": 260308992,
+          "bytes_per_port": 262144
+        }
+      ],
+      "parameters": [],
+      "storage": {
+        "hbm0": {
+          "address": 0,
+          "bytes_per_port": 262144
+        },
+        "hbm1": {
+          "address": 262144,
+          "bytes_per_port": 65536
+        },
+        "hbm2": {
+          "address": 327680,
+          "bytes_per_port": 262144
+        },
+        "hbm3": {
+          "address": 589824,
+          "bytes_per_port": 65536
+        },
+        "hbm4": {
+          "address": 655360,
+          "bytes_per_port": 65536
+        },
+        "hbm5": {
+          "address": 720896,
+          "bytes_per_port": 65536
+        },
+        "hbm_cache0": {
+          "address": 264241152,
+          "bytes_per_port": 32768
+        },
+        "hbm_cache1": {
+          "address": 264273920,
+          "bytes_per_port": 32768
+        },
+        "hbm_cache2": {
+          "address": 264306688,
+          "bytes_per_port": 32768
+        },
+        "hbm_cache3": {
+          "address": 264339456,
+          "bytes_per_port": 32768
+        },
+        "runtime0": {
+          "address": 234881024,
+          "bytes_per_port": 8388608
+        },
+        "runtime1": {
+          "address": 243269632,
+          "bytes_per_port": 8388608
+        },
+        "runtime2": {
+          "address": 251658240,
+          "bytes_per_port": 8388608
+        },
+        "runtime3": {
+          "address": 260046848,
+          "bytes_per_port": 262144
+        },
+        "runtime4": {
+          "address": 260308992,
+          "bytes_per_port": 262144
+        }
+      },
+      "symbolic": [
+        "token",
+        "last_token"
+      ]
+    },
+    {
+      "name": "q36_fa_slot01",
+      "header": "q36_fa_slot01.h",
+      "sha256": "bf3cac85e161eba91e99c84b8eefedd620a7fbf4019ff9ece73a8d9a5a548eb4",
+      "inputs": [
+        {
+          "name": "q0",
+          "symbol": "hbm0",
+          "offset": 0,
+          "shape": [
+            16,
+            "token",
+            128
+          ],
+          "address": 0,
+          "bytes_per_port": 262144
+        },
+        {
+          "name": "k0",
+          "symbol": "hbm1",
+          "offset": 0,
+          "shape": [
+            2,
+            "token",
+            128
+          ],
+          "address": 262144,
+          "bytes_per_port": 65536
+        },
+        {
+          "name": "q1",
+          "symbol": "hbm2",
+          "offset": 0,
+          "shape": [
+            16,
+            "token",
+            128
+          ],
+          "address": 327680,
+          "bytes_per_port": 262144
+        },
+        {
+          "name": "k1",
+          "symbol": "hbm3",
+          "offset": 0,
+          "shape": [
+            2,
+            "token",
+            128
+          ],
+          "address": 589824,
+          "bytes_per_port": 65536
+        },
+        {
+          "name": "v0",
+          "symbol": "hbm4",
+          "offset": 0,
+          "shape": [
+            2,
+            "token",
+            128
+          ],
+          "address": 655360,
+          "bytes_per_port": 65536
+        },
+        {
+          "name": "v1",
+          "symbol": "hbm5",
+          "offset": 0,
+          "shape": [
+            2,
+            "token",
+            128
+          ],
+          "address": 720896,
+          "bytes_per_port": 65536
+        }
+      ],
+      "outputs": [
+        {
+          "name": "context0",
+          "symbol": "runtime3",
+          "offset": 0,
+          "shape": [
+            16,
+            "token",
+            128
+          ],
+          "address": 260046848,
+          "bytes_per_port": 262144
+        },
+        {
+          "name": "context1",
+          "symbol": "runtime4",
+          "offset": 0,
+          "shape": [
+            16,
+            "token",
+            128
+          ],
+          "address": 260308992,
+          "bytes_per_port": 262144
+        }
+      ],
+      "parameters": [],
+      "storage": {
+        "hbm0": {
+          "address": 0,
+          "bytes_per_port": 262144
+        },
+        "hbm1": {
+          "address": 262144,
+          "bytes_per_port": 65536
+        },
+        "hbm2": {
+          "address": 327680,
+          "bytes_per_port": 262144
+        },
+        "hbm3": {
+          "address": 589824,
+          "bytes_per_port": 65536
+        },
+        "hbm4": {
+          "address": 655360,
+          "bytes_per_port": 65536
+        },
+        "hbm5": {
+          "address": 720896,
+          "bytes_per_port": 65536
+        },
+        "hbm_cache0": {
+          "address": 264241152,
+          "bytes_per_port": 32768
+        },
+        "hbm_cache1": {
+          "address": 264273920,
+          "bytes_per_port": 32768
+        },
+        "hbm_cache2": {
+          "address": 264306688,
+          "bytes_per_port": 32768
+        },
+        "hbm_cache3": {
+          "address": 264339456,
+          "bytes_per_port": 32768
+        },
+        "runtime0": {
+          "address": 234881024,
+          "bytes_per_port": 8388608
+        },
+        "runtime1": {
+          "address": 243269632,
+          "bytes_per_port": 8388608
+        },
+        "runtime2": {
+          "address": 251658240,
+          "bytes_per_port": 8388608
+        },
+        "runtime3": {
+          "address": 260046848,
+          "bytes_per_port": 262144
+        },
+        "runtime4": {
+          "address": 260308992,
+          "bytes_per_port": 262144
+        }
+      },
+      "symbolic": [
+        "token",
+        "last_token"
+      ]
+    },
+    {
+      "name": "q36_fa_slot02",
+      "header": "q36_fa_slot02.h",
+      "sha256": "9adc198299f24c6e6b9b2f8643fbc24bce968c3497502e7237c583d71457cea8",
+      "inputs": [
+        {
+          "name": "q0",
+          "symbol": "hbm0",
+          "offset": 0,
+          "shape": [
+            16,
+            "token",
+            128
+          ],
+          "address": 0,
+          "bytes_per_port": 262144
+        },
+        {
+          "name": "k0",
+          "symbol": "hbm1",
+          "offset": 0,
+          "shape": [
+            2,
+            "token",
+            128
+          ],
+          "address": 262144,
+          "bytes_per_port": 65536
+        },
+        {
+          "name": "q1",
+          "symbol": "hbm2",
+          "offset": 0,
+          "shape": [
+            16,
+            "token",
+            128
+          ],
+          "address": 327680,
+          "bytes_per_port": 262144
+        },
+        {
+          "name": "k1",
+          "symbol": "hbm3",
+          "offset": 0,
+          "shape": [
+            2,
+            "token",
+            128
+          ],
+          "address": 589824,
+          "bytes_per_port": 65536
+        },
+        {
+          "name": "v0",
+          "symbol": "hbm4",
+          "offset": 0,
+          "shape": [
+            2,
+            "token",
+            128
+          ],
+          "address": 655360,
+          "bytes_per_port": 65536
+        },
+        {
+          "name": "v1",
+          "symbol": "hbm5",
+          "offset": 0,
+          "shape": [
+            2,
+            "token",
+            128
+          ],
+          "address": 720896,
+          "bytes_per_port": 65536
+        }
+      ],
+      "outputs": [
+        {
+          "name": "context0",
+          "symbol": "runtime3",
+          "offset": 0,
+          "shape": [
+            16,
+            "token",
+            128
+          ],
+          "address": 260046848,
+          "bytes_per_port": 262144
+        },
+        {
+          "name": "context1",
+          "symbol": "runtime4",
+          "offset": 0,
+          "shape": [
+            16,
+            "token",
+            128
+          ],
+          "address": 260308992,
+          "bytes_per_port": 262144
+        }
+      ],
+      "parameters": [],
+      "storage": {
+        "hbm0": {
+          "address": 0,
+          "bytes_per_port": 262144
+        },
+        "hbm1": {
+          "address": 262144,
+          "bytes_per_port": 65536
+        },
+        "hbm2": {
+          "address": 327680,
+          "bytes_per_port": 262144
+        },
+        "hbm3": {
+          "address": 589824,
+          "bytes_per_port": 65536
+        },
+        "hbm4": {
+          "address": 655360,
+          "bytes_per_port": 65536
+        },
+        "hbm5": {
+          "address": 720896,
+          "bytes_per_port": 65536
+        },
+        "hbm_cache0": {
+          "address": 264241152,
+          "bytes_per_port": 32768
+        },
+        "hbm_cache1": {
+          "address": 264273920,
+          "bytes_per_port": 32768
+        },
+        "hbm_cache2": {
+          "address": 264306688,
+          "bytes_per_port": 32768
+        },
+        "hbm_cache3": {
+          "address": 264339456,
+          "bytes_per_port": 32768
+        },
+        "runtime0": {
+          "address": 234881024,
+          "bytes_per_port": 8388608
+        },
+        "runtime1": {
+          "address": 243269632,
+          "bytes_per_port": 8388608
+        },
+        "runtime2": {
+          "address": 251658240,
+          "bytes_per_port": 8388608
+        },
+        "runtime3": {
+          "address": 260046848,
+          "bytes_per_port": 262144
+        },
+        "runtime4": {
+          "address": 260308992,
+          "bytes_per_port": 262144
+        }
+      },
+      "symbolic": [
+        "token",
+        "last_token"
+      ]
+    },
+    {
+      "name": "q36_fa_slot03",
+      "header": "q36_fa_slot03.h",
+      "sha256": "e8ccb34e55c3e8fe0b1606487ec38737c817302171e870a76c8d59bb0dd7e41f",
+      "inputs": [
+        {
+          "name": "q0",
+          "symbol": "hbm0",
+          "offset": 0,
+          "shape": [
+            16,
+            "token",
+            128
+          ],
+          "address": 0,
+          "bytes_per_port": 262144
+        },
+        {
+          "name": "k0",
+          "symbol": "hbm1",
+          "offset": 0,
+          "shape": [
+            2,
+            "token",
+            128
+          ],
+          "address": 262144,
+          "bytes_per_port": 65536
+        },
+        {
+          "name": "q1",
+          "symbol": "hbm2",
+          "offset": 0,
+          "shape": [
+            16,
+            "token",
+            128
+          ],
+          "address": 327680,
+          "bytes_per_port": 262144
+        },
+        {
+          "name": "k1",
+          "symbol": "hbm3",
+          "offset": 0,
+          "shape": [
+            2,
+            "token",
+            128
+          ],
+          "address": 589824,
+          "bytes_per_port": 65536
+        },
+        {
+          "name": "v0",
+          "symbol": "hbm4",
+          "offset": 0,
+          "shape": [
+            2,
+            "token",
+            128
+          ],
+          "address": 655360,
+          "bytes_per_port": 65536
+        },
+        {
+          "name": "v1",
+          "symbol": "hbm5",
+          "offset": 0,
+          "shape": [
+            2,
+            "token",
+            128
+          ],
+          "address": 720896,
+          "bytes_per_port": 65536
+        }
+      ],
+      "outputs": [
+        {
+          "name": "context0",
+          "symbol": "runtime3",
+          "offset": 0,
+          "shape": [
+            16,
+            "token",
+            128
+          ],
+          "address": 260046848,
+          "bytes_per_port": 262144
+        },
+        {
+          "name": "context1",
+          "symbol": "runtime4",
+          "offset": 0,
+          "shape": [
+            16,
+            "token",
+            128
+          ],
+          "address": 260308992,
+          "bytes_per_port": 262144
+        }
+      ],
+      "parameters": [],
+      "storage": {
+        "hbm0": {
+          "address": 0,
+          "bytes_per_port": 262144
+        },
+        "hbm1": {
+          "address": 262144,
+          "bytes_per_port": 65536
+        },
+        "hbm2": {
+          "address": 327680,
+          "bytes_per_port": 262144
+        },
+        "hbm3": {
+          "address": 589824,
+          "bytes_per_port": 65536
+        },
+        "hbm4": {
+          "address": 655360,
+          "bytes_per_port": 65536
+        },
+        "hbm5": {
+          "address": 720896,
+          "bytes_per_port": 65536
+        },
+        "hbm_cache0": {
+          "address": 264241152,
+          "bytes_per_port": 32768
+        },
+        "hbm_cache1": {
+          "address": 264273920,
+          "bytes_per_port": 32768
+        },
+        "hbm_cache2": {
+          "address": 264306688,
+          "bytes_per_port": 32768
+        },
+        "hbm_cache3": {
+          "address": 264339456,
+          "bytes_per_port": 32768
+        },
+        "runtime0": {
+          "address": 234881024,
+          "bytes_per_port": 8388608
+        },
+        "runtime1": {
+          "address": 243269632,
+          "bytes_per_port": 8388608
+        },
+        "runtime2": {
+          "address": 251658240,
+          "bytes_per_port": 8388608
+        },
+        "runtime3": {
+          "address": 260046848,
+          "bytes_per_port": 262144
+        },
+        "runtime4": {
+          "address": 260308992,
+          "bytes_per_port": 262144
+        }
+      },
+      "symbolic": [
+        "token",
+        "last_token"
+      ]
+    },
+    {
+      "name": "q36_fa_slot04",
+      "header": "q36_fa_slot04.h",
+      "sha256": "df06954df695db6c3d365caf9a7387f31af52858846eda9dc6697f64ee174f18",
+      "inputs": [
+        {
+          "name": "q0",
+          "symbol": "hbm0",
+          "offset": 0,
+          "shape": [
+            16,
+            "token",
+            128
+          ],
+          "address": 0,
+          "bytes_per_port": 262144
+        },
+        {
+          "name": "k0",
+          "symbol": "hbm1",
+          "offset": 0,
+          "shape": [
+            2,
+            "token",
+            128
+          ],
+          "address": 262144,
+          "bytes_per_port": 65536
+        },
+        {
+          "name": "q1",
+          "symbol": "hbm2",
+          "offset": 0,
+          "shape": [
+            16,
+            "token",
+            128
+          ],
+          "address": 327680,
+          "bytes_per_port": 262144
+        },
+        {
+          "name": "k1",
+          "symbol": "hbm3",
+          "offset": 0,
+          "shape": [
+            2,
+            "token",
+            128
+          ],
+          "address": 589824,
+          "bytes_per_port": 65536
+        },
+        {
+          "name": "v0",
+          "symbol": "hbm4",
+          "offset": 0,
+          "shape": [
+            2,
+            "token",
+            128
+          ],
+          "address": 655360,
+          "bytes_per_port": 65536
+        },
+        {
+          "name": "v1",
+          "symbol": "hbm5",
+          "offset": 0,
+          "shape": [
+            2,
+            "token",
+            128
+          ],
+          "address": 720896,
+          "bytes_per_port": 65536
+        }
+      ],
+      "outputs": [
+        {
+          "name": "context0",
+          "symbol": "runtime3",
+          "offset": 0,
+          "shape": [
+            16,
+            "token",
+            128
+          ],
+          "address": 260046848,
+          "bytes_per_port": 262144
+        },
+        {
+          "name": "context1",
+          "symbol": "runtime4",
+          "offset": 0,
+          "shape": [
+            16,
+            "token",
+            128
+          ],
+          "address": 260308992,
+          "bytes_per_port": 262144
+        }
+      ],
+      "parameters": [],
+      "storage": {
+        "hbm0": {
+          "address": 0,
+          "bytes_per_port": 262144
+        },
+        "hbm1": {
+          "address": 262144,
+          "bytes_per_port": 65536
+        },
+        "hbm2": {
+          "address": 327680,
+          "bytes_per_port": 262144
+        },
+        "hbm3": {
+          "address": 589824,
+          "bytes_per_port": 65536
+        },
+        "hbm4": {
+          "address": 655360,
+          "bytes_per_port": 65536
+        },
+        "hbm5": {
+          "address": 720896,
+          "bytes_per_port": 65536
+        },
+        "hbm_cache0": {
+          "address": 264241152,
+          "bytes_per_port": 32768
+        },
+        "hbm_cache1": {
+          "address": 264273920,
+          "bytes_per_port": 32768
+        },
+        "hbm_cache2": {
+          "address": 264306688,
+          "bytes_per_port": 32768
+        },
+        "hbm_cache3": {
+          "address": 264339456,
+          "bytes_per_port": 32768
+        },
+        "runtime0": {
+          "address": 234881024,
+          "bytes_per_port": 8388608
+        },
+        "runtime1": {
+          "address": 243269632,
+          "bytes_per_port": 8388608
+        },
+        "runtime2": {
+          "address": 251658240,
+          "bytes_per_port": 8388608
+        },
+        "runtime3": {
+          "address": 260046848,
+          "bytes_per_port": 262144
+        },
+        "runtime4": {
+          "address": 260308992,
+          "bytes_per_port": 262144
+        }
+      },
+      "symbolic": [
+        "token",
+        "last_token"
+      ]
+    },
+    {
+      "name": "q36_fa_slot05",
+      "header": "q36_fa_slot05.h",
+      "sha256": "f375960c553697f48bf00f27cecd5806a3fd95f58aadd9ae95967d80c33e1a28",
+      "inputs": [
+        {
+          "name": "q0",
+          "symbol": "hbm0",
+          "offset": 0,
+          "shape": [
+            16,
+            "token",
+            128
+          ],
+          "address": 0,
+          "bytes_per_port": 262144
+        },
+        {
+          "name": "k0",
+          "symbol": "hbm1",
+          "offset": 0,
+          "shape": [
+            2,
+            "token",
+            128
+          ],
+          "address": 262144,
+          "bytes_per_port": 65536
+        },
+        {
+          "name": "q1",
+          "symbol": "hbm2",
+          "offset": 0,
+          "shape": [
+            16,
+            "token",
+            128
+          ],
+          "address": 327680,
+          "bytes_per_port": 262144
+        },
+        {
+          "name": "k1",
+          "symbol": "hbm3",
+          "offset": 0,
+          "shape": [
+            2,
+            "token",
+            128
+          ],
+          "address": 589824,
+          "bytes_per_port": 65536
+        },
+        {
+          "name": "v0",
+          "symbol": "hbm4",
+          "offset": 0,
+          "shape": [
+            2,
+            "token",
+            128
+          ],
+          "address": 655360,
+          "bytes_per_port": 65536
+        },
+        {
+          "name": "v1",
+          "symbol": "hbm5",
+          "offset": 0,
+          "shape": [
+            2,
+            "token",
+            128
+          ],
+          "address": 720896,
+          "bytes_per_port": 65536
+        }
+      ],
+      "outputs": [
+        {
+          "name": "context0",
+          "symbol": "runtime3",
+          "offset": 0,
+          "shape": [
+            16,
+            "token",
+            128
+          ],
+          "address": 260046848,
+          "bytes_per_port": 262144
+        },
+        {
+          "name": "context1",
+          "symbol": "runtime4",
+          "offset": 0,
+          "shape": [
+            16,
+            "token",
+            128
+          ],
+          "address": 260308992,
+          "bytes_per_port": 262144
+        }
+      ],
+      "parameters": [],
+      "storage": {
+        "hbm0": {
+          "address": 0,
+          "bytes_per_port": 262144
+        },
+        "hbm1": {
+          "address": 262144,
+          "bytes_per_port": 65536
+        },
+        "hbm2": {
+          "address": 327680,
+          "bytes_per_port": 262144
+        },
+        "hbm3": {
+          "address": 589824,
+          "bytes_per_port": 65536
+        },
+        "hbm4": {
+          "address": 655360,
+          "bytes_per_port": 65536
+        },
+        "hbm5": {
+          "address": 720896,
+          "bytes_per_port": 65536
+        },
+        "hbm_cache0": {
+          "address": 264241152,
+          "bytes_per_port": 32768
+        },
+        "hbm_cache1": {
+          "address": 264273920,
+          "bytes_per_port": 32768
+        },
+        "hbm_cache2": {
+          "address": 264306688,
+          "bytes_per_port": 32768
+        },
+        "hbm_cache3": {
+          "address": 264339456,
+          "bytes_per_port": 32768
+        },
+        "runtime0": {
+          "address": 234881024,
+          "bytes_per_port": 8388608
+        },
+        "runtime1": {
+          "address": 243269632,
+          "bytes_per_port": 8388608
+        },
+        "runtime2": {
+          "address": 251658240,
+          "bytes_per_port": 8388608
+        },
+        "runtime3": {
+          "address": 260046848,
+          "bytes_per_port": 262144
+        },
+        "runtime4": {
+          "address": 260308992,
+          "bytes_per_port": 262144
+        }
+      },
+      "symbolic": [
+        "token",
+        "last_token"
+      ]
+    },
+    {
+      "name": "q36_fa_slot06",
+      "header": "q36_fa_slot06.h",
+      "sha256": "cd55b53ad3383bed3dd76d6762187ff665fcb4e10075d2e2fd9a4050e95e610a",
+      "inputs": [
+        {
+          "name": "q0",
+          "symbol": "hbm0",
+          "offset": 0,
+          "shape": [
+            16,
+            "token",
+            128
+          ],
+          "address": 0,
+          "bytes_per_port": 262144
+        },
+        {
+          "name": "k0",
+          "symbol": "hbm1",
+          "offset": 0,
+          "shape": [
+            2,
+            "token",
+            128
+          ],
+          "address": 262144,
+          "bytes_per_port": 65536
+        },
+        {
+          "name": "q1",
+          "symbol": "hbm2",
+          "offset": 0,
+          "shape": [
+            16,
+            "token",
+            128
+          ],
+          "address": 327680,
+          "bytes_per_port": 262144
+        },
+        {
+          "name": "k1",
+          "symbol": "hbm3",
+          "offset": 0,
+          "shape": [
+            2,
+            "token",
+            128
+          ],
+          "address": 589824,
+          "bytes_per_port": 65536
+        },
+        {
+          "name": "v0",
+          "symbol": "hbm4",
+          "offset": 0,
+          "shape": [
+            2,
+            "token",
+            128
+          ],
+          "address": 655360,
+          "bytes_per_port": 65536
+        },
+        {
+          "name": "v1",
+          "symbol": "hbm5",
+          "offset": 0,
+          "shape": [
+            2,
+            "token",
+            128
+          ],
+          "address": 720896,
+          "bytes_per_port": 65536
+        }
+      ],
+      "outputs": [
+        {
+          "name": "context0",
+          "symbol": "runtime3",
+          "offset": 0,
+          "shape": [
+            16,
+            "token",
+            128
+          ],
+          "address": 260046848,
+          "bytes_per_port": 262144
+        },
+        {
+          "name": "context1",
+          "symbol": "runtime4",
+          "offset": 0,
+          "shape": [
+            16,
+            "token",
+            128
+          ],
+          "address": 260308992,
+          "bytes_per_port": 262144
+        }
+      ],
+      "parameters": [],
+      "storage": {
+        "hbm0": {
+          "address": 0,
+          "bytes_per_port": 262144
+        },
+        "hbm1": {
+          "address": 262144,
+          "bytes_per_port": 65536
+        },
+        "hbm2": {
+          "address": 327680,
+          "bytes_per_port": 262144
+        },
+        "hbm3": {
+          "address": 589824,
+          "bytes_per_port": 65536
+        },
+        "hbm4": {
+          "address": 655360,
+          "bytes_per_port": 65536
+        },
+        "hbm5": {
+          "address": 720896,
+          "bytes_per_port": 65536
+        },
+        "hbm_cache0": {
+          "address": 264241152,
+          "bytes_per_port": 32768
+        },
+        "hbm_cache1": {
+          "address": 264273920,
+          "bytes_per_port": 32768
+        },
+        "hbm_cache2": {
+          "address": 264306688,
+          "bytes_per_port": 32768
+        },
+        "hbm_cache3": {
+          "address": 264339456,
+          "bytes_per_port": 32768
+        },
+        "runtime0": {
+          "address": 234881024,
+          "bytes_per_port": 8388608
+        },
+        "runtime1": {
+          "address": 243269632,
+          "bytes_per_port": 8388608
+        },
+        "runtime2": {
+          "address": 251658240,
+          "bytes_per_port": 8388608
+        },
+        "runtime3": {
+          "address": 260046848,
+          "bytes_per_port": 262144
+        },
+        "runtime4": {
+          "address": 260308992,
+          "bytes_per_port": 262144
+        }
+      },
+      "symbolic": [
+        "token",
+        "last_token"
+      ]
+    },
+    {
+      "name": "q36_fa_slot07",
+      "header": "q36_fa_slot07.h",
+      "sha256": "6997de478d7a0ae573c9fd309e3e5e71d071fc67c92ef1616c78860401286777",
+      "inputs": [
+        {
+          "name": "q0",
+          "symbol": "hbm0",
+          "offset": 0,
+          "shape": [
+            16,
+            "token",
+            128
+          ],
+          "address": 0,
+          "bytes_per_port": 262144
+        },
+        {
+          "name": "k0",
+          "symbol": "hbm1",
+          "offset": 0,
+          "shape": [
+            2,
+            "token",
+            128
+          ],
+          "address": 262144,
+          "bytes_per_port": 65536
+        },
+        {
+          "name": "q1",
+          "symbol": "hbm2",
+          "offset": 0,
+          "shape": [
+            16,
+            "token",
+            128
+          ],
+          "address": 327680,
+          "bytes_per_port": 262144
+        },
+        {
+          "name": "k1",
+          "symbol": "hbm3",
+          "offset": 0,
+          "shape": [
+            2,
+            "token",
+            128
+          ],
+          "address": 589824,
+          "bytes_per_port": 65536
+        },
+        {
+          "name": "v0",
+          "symbol": "hbm4",
+          "offset": 0,
+          "shape": [
+            2,
+            "token",
+            128
+          ],
+          "address": 655360,
+          "bytes_per_port": 65536
+        },
+        {
+          "name": "v1",
+          "symbol": "hbm5",
+          "offset": 0,
+          "shape": [
+            2,
+            "token",
+            128
+          ],
+          "address": 720896,
+          "bytes_per_port": 65536
+        }
+      ],
+      "outputs": [
+        {
+          "name": "context0",
+          "symbol": "runtime3",
+          "offset": 0,
+          "shape": [
+            16,
+            "token",
+            128
+          ],
+          "address": 260046848,
+          "bytes_per_port": 262144
+        },
+        {
+          "name": "context1",
+          "symbol": "runtime4",
+          "offset": 0,
+          "shape": [
+            16,
+            "token",
+            128
+          ],
+          "address": 260308992,
+          "bytes_per_port": 262144
+        }
+      ],
+      "parameters": [],
+      "storage": {
+        "hbm0": {
+          "address": 0,
+          "bytes_per_port": 262144
+        },
+        "hbm1": {
+          "address": 262144,
+          "bytes_per_port": 65536
+        },
+        "hbm2": {
+          "address": 327680,
+          "bytes_per_port": 262144
+        },
+        "hbm3": {
+          "address": 589824,
+          "bytes_per_port": 65536
+        },
+        "hbm4": {
+          "address": 655360,
+          "bytes_per_port": 65536
+        },
+        "hbm5": {
+          "address": 720896,
+          "bytes_per_port": 65536
+        },
+        "hbm_cache0": {
+          "address": 264241152,
+          "bytes_per_port": 32768
+        },
+        "hbm_cache1": {
+          "address": 264273920,
+          "bytes_per_port": 32768
+        },
+        "hbm_cache2": {
+          "address": 264306688,
+          "bytes_per_port": 32768
+        },
+        "hbm_cache3": {
+          "address": 264339456,
+          "bytes_per_port": 32768
+        },
+        "runtime0": {
+          "address": 234881024,
+          "bytes_per_port": 8388608
+        },
+        "runtime1": {
+          "address": 243269632,
+          "bytes_per_port": 8388608
+        },
+        "runtime2": {
+          "address": 251658240,
+          "bytes_per_port": 8388608
+        },
+        "runtime3": {
+          "address": 260046848,
+          "bytes_per_port": 262144
+        },
+        "runtime4": {
+          "address": 260308992,
+          "bytes_per_port": 262144
+        }
+      },
+      "symbolic": [
+        "token",
+        "last_token"
+      ]
+    },
+    {
+      "name": "q36_fa_slot08",
+      "header": "q36_fa_slot08.h",
+      "sha256": "55b5786b3c051415b1037b0c516e4df1cfe6f43bc3600452aff7539acfb7e105",
+      "inputs": [
+        {
+          "name": "q0",
+          "symbol": "hbm0",
+          "offset": 0,
+          "shape": [
+            16,
+            "token",
+            128
+          ],
+          "address": 0,
+          "bytes_per_port": 262144
+        },
+        {
+          "name": "k0",
+          "symbol": "hbm1",
+          "offset": 0,
+          "shape": [
+            2,
+            "token",
+            128
+          ],
+          "address": 262144,
+          "bytes_per_port": 65536
+        },
+        {
+          "name": "q1",
+          "symbol": "hbm2",
+          "offset": 0,
+          "shape": [
+            16,
+            "token",
+            128
+          ],
+          "address": 327680,
+          "bytes_per_port": 262144
+        },
+        {
+          "name": "k1",
+          "symbol": "hbm3",
+          "offset": 0,
+          "shape": [
+            2,
+            "token",
+            128
+          ],
+          "address": 589824,
+          "bytes_per_port": 65536
+        },
+        {
+          "name": "v0",
+          "symbol": "hbm4",
+          "offset": 0,
+          "shape": [
+            2,
+            "token",
+            128
+          ],
+          "address": 655360,
+          "bytes_per_port": 65536
+        },
+        {
+          "name": "v1",
+          "symbol": "hbm5",
+          "offset": 0,
+          "shape": [
+            2,
+            "token",
+            128
+          ],
+          "address": 720896,
+          "bytes_per_port": 65536
+        }
+      ],
+      "outputs": [
+        {
+          "name": "context0",
+          "symbol": "runtime3",
+          "offset": 0,
+          "shape": [
+            16,
+            "token",
+            128
+          ],
+          "address": 260046848,
+          "bytes_per_port": 262144
+        },
+        {
+          "name": "context1",
+          "symbol": "runtime4",
+          "offset": 0,
+          "shape": [
+            16,
+            "token",
+            128
+          ],
+          "address": 260308992,
+          "bytes_per_port": 262144
+        }
+      ],
+      "parameters": [],
+      "storage": {
+        "hbm0": {
+          "address": 0,
+          "bytes_per_port": 262144
+        },
+        "hbm1": {
+          "address": 262144,
+          "bytes_per_port": 65536
+        },
+        "hbm2": {
+          "address": 327680,
+          "bytes_per_port": 262144
+        },
+        "hbm3": {
+          "address": 589824,
+          "bytes_per_port": 65536
+        },
+        "hbm4": {
+          "address": 655360,
+          "bytes_per_port": 65536
+        },
+        "hbm5": {
+          "address": 720896,
+          "bytes_per_port": 65536
+        },
+        "hbm_cache0": {
+          "address": 264241152,
+          "bytes_per_port": 32768
+        },
+        "hbm_cache1": {
+          "address": 264273920,
+          "bytes_per_port": 32768
+        },
+        "hbm_cache2": {
+          "address": 264306688,
+          "bytes_per_port": 32768
+        },
+        "hbm_cache3": {
+          "address": 264339456,
+          "bytes_per_port": 32768
+        },
+        "runtime0": {
+          "address": 234881024,
+          "bytes_per_port": 8388608
+        },
+        "runtime1": {
+          "address": 243269632,
+          "bytes_per_port": 8388608
+        },
+        "runtime2": {
+          "address": 251658240,
+          "bytes_per_port": 8388608
+        },
+        "runtime3": {
+          "address": 260046848,
+          "bytes_per_port": 262144
+        },
+        "runtime4": {
+          "address": 260308992,
+          "bytes_per_port": 262144
+        }
+      },
+      "symbolic": [
+        "token",
+        "last_token"
+      ]
+    },
+    {
+      "name": "q36_fa_slot09",
+      "header": "q36_fa_slot09.h",
+      "sha256": "f10a90b517318617aedcb76985ea46d2e1eb866f6661827b0de5f7a9e0d61adc",
+      "inputs": [
+        {
+          "name": "q0",
+          "symbol": "hbm0",
+          "offset": 0,
+          "shape": [
+            16,
+            "token",
+            128
+          ],
+          "address": 0,
+          "bytes_per_port": 262144
+        },
+        {
+          "name": "k0",
+          "symbol": "hbm1",
+          "offset": 0,
+          "shape": [
+            2,
+            "token",
+            128
+          ],
+          "address": 262144,
+          "bytes_per_port": 65536
+        },
+        {
+          "name": "q1",
+          "symbol": "hbm2",
+          "offset": 0,
+          "shape": [
+            16,
+            "token",
+            128
+          ],
+          "address": 327680,
+          "bytes_per_port": 262144
+        },
+        {
+          "name": "k1",
+          "symbol": "hbm3",
+          "offset": 0,
+          "shape": [
+            2,
+            "token",
+            128
+          ],
+          "address": 589824,
+          "bytes_per_port": 65536
+        },
+        {
+          "name": "v0",
+          "symbol": "hbm4",
+          "offset": 0,
+          "shape": [
+            2,
+            "token",
+            128
+          ],
+          "address": 655360,
+          "bytes_per_port": 65536
+        },
+        {
+          "name": "v1",
+          "symbol": "hbm5",
+          "offset": 0,
+          "shape": [
+            2,
+            "token",
+            128
+          ],
+          "address": 720896,
+          "bytes_per_port": 65536
+        }
+      ],
+      "outputs": [
+        {
+          "name": "context0",
+          "symbol": "runtime3",
+          "offset": 0,
+          "shape": [
+            16,
+            "token",
+            128
+          ],
+          "address": 260046848,
+          "bytes_per_port": 262144
+        },
+        {
+          "name": "context1",
+          "symbol": "runtime4",
+          "offset": 0,
+          "shape": [
+            16,
+            "token",
+            128
+          ],
+          "address": 260308992,
+          "bytes_per_port": 262144
+        }
+      ],
+      "parameters": [],
+      "storage": {
+        "hbm0": {
+          "address": 0,
+          "bytes_per_port": 262144
+        },
+        "hbm1": {
+          "address": 262144,
+          "bytes_per_port": 65536
+        },
+        "hbm2": {
+          "address": 327680,
+          "bytes_per_port": 262144
+        },
+        "hbm3": {
+          "address": 589824,
+          "bytes_per_port": 65536
+        },
+        "hbm4": {
+          "address": 655360,
+          "bytes_per_port": 65536
+        },
+        "hbm5": {
+          "address": 720896,
+          "bytes_per_port": 65536
+        },
+        "hbm_cache0": {
+          "address": 264241152,
+          "bytes_per_port": 32768
+        },
+        "hbm_cache1": {
+          "address": 264273920,
+          "bytes_per_port": 32768
+        },
+        "hbm_cache2": {
+          "address": 264306688,
+          "bytes_per_port": 32768
+        },
+        "hbm_cache3": {
+          "address": 264339456,
+          "bytes_per_port": 32768
+        },
+        "runtime0": {
+          "address": 234881024,
+          "bytes_per_port": 8388608
+        },
+        "runtime1": {
+          "address": 243269632,
+          "bytes_per_port": 8388608
+        },
+        "runtime2": {
+          "address": 251658240,
+          "bytes_per_port": 8388608
+        },
+        "runtime3": {
+          "address": 260046848,
+          "bytes_per_port": 262144
+        },
+        "runtime4": {
+          "address": 260308992,
+          "bytes_per_port": 262144
+        }
+      },
+      "symbolic": [
+        "token",
+        "last_token"
+      ]
+    }
+  ]
+}

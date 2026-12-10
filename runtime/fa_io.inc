@@ -91,3 +91,104 @@ extern "C" int q36_fa_cache_preload(HANDLE h,void* opaque,int layer,int slot,
         return 0;
     }catch(const std::exception& e){error=e.what();return -1;}
 }
+
+// Diagnostic: read one (head,position) key/value row from a generated cache
+// storage using the dlavm kvcache lowering layout (8 B/port/key, 4 dims/port,
+// feature_out_head_stride=16384 B/head). No default-path behavior change.
+extern "C" int q36_fa_cache_dump(HANDLE h,void* opaque,int layer,int slot,
+    int head,int position,float* output) {
+    try {
+        if(!h||!opaque||slot<0||slot>=4||head<0||head>=2||position<0||position>=2048||!output)
+            throw std::runtime_error("Invalid cache dump input");
+        auto& io=*static_cast<Q36NativeIO*>(opaque);
+        Q36ActiveDevice active(h);
+        uint64_t base=FA_KV_BASE+uint64_t(layer/4)*FA_KV_LAYER_STRIDE
+                      +uint64_t(slot)*0x8000+uint64_t(head)*16384+uint64_t(position)*8;
+        for(int port=0;port<32;++port) {
+            io.transfer(false,uint64_t(port)*(1ull<<28)+base,8);
+            const uint16_t* src=reinterpret_cast<const uint16_t*>(io.buffer+(base&4095));
+            for(int d=0;d<4;++d)output[port*4+d]=q36_float(src[d]);
+        }
+        return 0;
+    }catch(const std::exception& e){error=e.what();return -1;}
+}
+
+// Diagnostic: upload the six graph inputs for q36_fa_probe step-by-step runs.
+extern "C" int q36_fa_probe_upload(HANDLE h,void* opaque,const float* q0,const float* q1,
+    const float* k0,const float* k1,const float* v0,const float* v1) {
+    try {
+        if(!h||!opaque||!q0||!q1||!k0||!k1||!v0||!v1)throw std::runtime_error("Invalid probe upload");
+        auto& io=*static_cast<Q36NativeIO*>(opaque);
+        Q36ActiveDevice active(h);
+        const float* inputs[6]={q0,k0,q1,k1,v0,v1};
+        const int channels[6]={2048,256,2048,256,256,256};
+        for(int i=0;i<6;++i)
+            q36_upload_feature(io,inputs[i],channels[i],FA_INPUT_BASE+uint64_t(i)*FA_INPUT_STRIDE);
+        return 0;
+    }catch(const std::exception& e){error=e.what();return -1;}
+}
+
+// Host-managed cumulative attention via generated-step scheduling (item 4).
+// All seen Q/K/V are uploaded as a token batch with last_token=0, so the
+// generated kcache2hbm steps rebuild the cache from scratch each call; only
+// the last token's AV output is consumed by the host. No cumulative hardware
+// cache state is trusted across launches.
+extern "C" int q36_fa_batch_io(HANDLE h,void* opaque,int layer,int token,
+    const float* q0,const float* q1,const float* k0,const float* k1,
+    const float* v0,const float* v1,float* out0,float* out1) {
+    try {
+        if(!h||!opaque||layer<0||layer>=40||token<=0||token>32||
+           !q0||!q1||!k0||!k1||!v0||!v1||!out0||!out1)
+            throw std::runtime_error("Invalid batch attention input");
+        auto& io=*static_cast<Q36NativeIO*>(opaque);
+        Q36ActiveDevice active(h);
+        const int big=16*token*128,small=2*token*128;
+        const float* inputs[6]={q0,k0,q1,k1,v0,v1};
+        const int channels[6]={big,small,big,small,small,small};
+        uint64_t hbm[6];
+        for(int i=0;i<6;++i){
+            hbm[i]=FA_INPUT_BASE+uint64_t(i)*FA_INPUT_STRIDE;
+            q36_upload_feature(io,inputs[i],channels[i],hbm[i]);
+        }
+        uint64_t runtime[5];
+        for(int i=0;i<5;++i)runtime[i]=FA_SCRATCH_BASE+uint64_t(i)*FA_SCRATCH_STRIDE;
+        uint64_t hbm_cache[4];
+        for(int i=0;i<4;++i)
+            hbm_cache[i]=FA_KV_BASE+uint64_t(layer/4)*FA_KV_LAYER_STRIDE+uint64_t(i)*0x8000;
+        auto started=std::chrono::steady_clock::now();
+        q36_fa_full_bind(h,token,0,hbm,runtime,hbm_cache);
+        io.exec_seconds+=std::chrono::duration<double>(std::chrono::steady_clock::now()-started).count();
+        q36_receive_feature(io,out0,big,runtime[3]);
+        q36_receive_feature(io,out1,big,runtime[4]);
+        return 0;
+    }catch(const std::exception& e){error=e.what();return -1;}
+}
+
+// Diagnostic only: 30b-style per-slot generated graphs with static cache
+// address plans. The validated production bridge stays q36_fa_full_bind.
+extern "C" int q36_fa_slot_io(HANDLE h,void* opaque,int slot,int token,int last_token,
+    const float* q0,const float* q1,const float* k0,const float* k1,
+    const float* v0,const float* v1,float* out0,float* out1) {
+    try {
+        if(!h||!opaque||slot<0||slot>=10||token<=0||token>64||last_token<0||last_token+token>2048||
+           !q0||!q1||!k0||!k1||!v0||!v1||!out0||!out1)
+            throw std::runtime_error("Invalid per-slot attention input");
+        auto& io=*static_cast<Q36NativeIO*>(opaque);
+        Q36ActiveDevice active(h);
+        const float* inputs[6]={q0,k0,q1,k1,v0,v1};
+        const int channels[6]={2048,256,2048,256,256,256};
+        uint64_t hbm[6];
+        for(int i=0;i<6;++i){
+            hbm[i]=FA_INPUT_BASE+uint64_t(i)*FA_INPUT_STRIDE;
+            q36_upload_feature(io,inputs[i],channels[i],hbm[i]);
+        }
+        uint64_t runtime[5];
+        for(int i=0;i<5;++i)runtime[i]=FA_SCRATCH_BASE+uint64_t(i)*FA_SCRATCH_STRIDE;
+        auto started=std::chrono::steady_clock::now();
+        q36_fa_slot_bind(h,slot,token,last_token,hbm,runtime);
+        io.exec_seconds+=std::chrono::duration<double>(std::chrono::steady_clock::now()-started).count();
+        q36_receive_feature(io,out0,2048,runtime[3]);
+        q36_receive_feature(io,out1,2048,runtime[4]);
+        return 0;
+    }catch(const std::exception& e){error=e.what();return -1;}
+}

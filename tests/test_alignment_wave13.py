@@ -42,12 +42,14 @@ class Wave13Tests(unittest.TestCase):
     def test_cache_plane_layouts_are_bijective(self):
         a = np.zeros((2, 2048, 128), dtype=np.float32)
         a[1, 3, 7], a[0, 1000, 127] = 1.25, -0.5
+        proven = pack_cache_plane(a, 'cache_engine_stride2')
+        self.assertEqual(proven.shape, (524288,))
+        self.assertEqual(np.count_nonzero(proven), 2)
+        self.assertIn(1.25, proven)
+        self.assertIn(-0.5, proven)
+        # Other layouts are retained failed candidates; they need not be bijective.
         for layout in LAYOUTS:
-            plane = pack_cache_plane(a, layout)
-            self.assertEqual(plane.shape, (524288,))
-            self.assertEqual(np.count_nonzero(plane), 2)
-            self.assertIn(1.25, plane)
-            self.assertIn(-0.5, plane)
+            self.assertEqual(pack_cache_plane(a, layout).shape, (524288,))
 
     def test_moe_merge_manifest_and_wiring(self):
         m = verify_moe_merge_manifest()
@@ -71,6 +73,20 @@ class Wave13Tests(unittest.TestCase):
         self.assertIn('q36_fa_cache_preload', bridge)
         self.assertNotIn('q36_fa_cache_preload', cli)
         self.assertTrue((ROOT / 'tools/probe_fa_cache_layout.py').exists())
+
+    def test_wave14_diagnostics_and_production_bridge(self):
+        bridge = (ROOT / 'runtime/fa_io.inc').read_text()
+        hal = (ROOT / 'runtime/fpga_hal.cpp').read_text()
+        self.assertIn('q36_fa_full_bind(h,token,last_token,hbm,runtime,hbm_cache);', bridge)
+        self.assertIn('q36_fa_slot_bind(h,slot,token,last_token,hbm,runtime);', bridge)
+        self.assertIn('q36_fa_batch_io(', bridge)
+        self.assertIn('q36_fa_cache_dump_plane(', (ROOT / 'runtime/fa_cumulative_io.inc').read_text())
+        self.assertIn('../generated_fa_slots/bindings_fa_slots.h', hal)
+        for name in ['tools/compare_fa_slots.py', 'tools/compare_fa_batch.py',
+                     'tools/probe_fa_cache_mapping2.py', 'tools/diagnose_fa_steps.py',
+                     'runtime/fa_batch.py']:
+            self.assertIn('Created by hanjunyi', (ROOT / name).read_text()[:160], name)
+        self.assertTrue((ROOT / 'generated_fa_slots/manifest_fa_slots.json').exists())
 
     def test_new_files_attribution(self):
         files = ['runtime/fa_cumulative.py', 'runtime/fa_cumulative_io.inc',

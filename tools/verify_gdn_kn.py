@@ -62,6 +62,8 @@ def main():
                               '--output', str(output / 'moe_merge_ab.json')]),
             ('fa_cumulative_diagnostic', [sys.executable, '-I', str(ROOT / 'tools/compare_fa_cumulative.py'),
                                           '--steps', '4', '--output', str(output / 'fa_cumulative.json')]),
+            ('fa_slots_diagnostic', [sys.executable, '-I', str(ROOT / 'tools/compare_fa_slots.py'),
+                                     '--steps', '4', '--output', str(output / 'fa_slots.json')]),
             ('fa_offload_ab', [sys.executable, '-I', str(ROOT / 'tools/compare_fa_offload.py'),
                                '--steps', '4', '--output', str(output / 'fa_offload_ab.json')]),
             ('fa_rope_format', [sys.executable, '-I', str(ROOT / 'tools/probe_fa_rope.py'),

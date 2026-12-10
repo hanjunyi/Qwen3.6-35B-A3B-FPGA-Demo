@@ -25,12 +25,19 @@ from runtime.fpga_lock import FPGAInUseError
 from tools.test_fpga_mvm import metrics
 
 CHANNELS = 2 * 2048 * 128
-LAYOUTS = ('head_pos_dim', 'pos_head_dim', 'pos_dim_head', 'head_dim_pos', 'mvm_wt_stride')
+LAYOUTS = ('cache_engine_stride2', 'head_pos_dim', 'pos_head_dim', 'pos_dim_head', 'head_dim_pos', 'mvm_wt_stride')
 
 
 def plane(values, layout):
     """values (2,128) -> flat 524288-channel q36_upload_feature input."""
     out = np.zeros(CHANNELS, dtype=np.float32)
+    if layout == 'cache_engine_stride2':
+        # Board-measured generated kcache2hbm layout (see runtime/fa_cumulative.py).
+        for h in range(2):
+            for d in range(128):
+                g = (h * 4 + d // 32) * 128 + ((d // 16) & 1)
+                out[g * 512 + d % 16] = values[h, d]
+        return out
     if layout == 'mvm_wt_stride':
         # Derived from dlavm OHBM mvm_f16xf16 lowering: WT_HEAD_STRIDE=16384,
         # WT_BYTES_PER_CHOUT=4096 (=128 B/port/dim), positions split 64/port.

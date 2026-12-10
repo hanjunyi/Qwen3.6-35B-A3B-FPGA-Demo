@@ -37,7 +37,7 @@ def verify_fa_cumulative_manifest():
     return manifest
 
 
-LAYOUTS = ('mvm_wt_stride', 'head_pos_dim', 'head_dim_pos', 'pos_head_dim', 'dim_pos_head')
+LAYOUTS = ('cache_engine_stride2', 'cache_engine_stride', 'cache_hw_stride', 'mvm_wt_stride', 'head_pos_dim', 'head_dim_pos', 'pos_head_dim', 'dim_pos_head')
 
 
 def pack_cache_plane(cache, layout='mvm_wt_stride'):
@@ -53,6 +53,44 @@ def pack_cache_plane(cache, layout='mvm_wt_stride'):
         raise ValueError('Unknown cumulative cache layout: ' + str(layout))
     a = np.asarray(cache, dtype=np.float32).reshape(KV_HEADS, MAX_TOKEN, DIM)
     out = np.zeros(PLANE_CHANNELS, dtype=np.float32)
+    if layout == 'cache_engine_stride2':
+        # Board-measured over 40 positions: each 32-position group consumes two
+        # 512-channel rows (dims 0..15 / 16..31), port = t%32, lane = d%16.
+        # g = (h*4+d//32)*128 + ((d//16)&1) + 2*(t//32); bijective over
+        # 2 heads x 2048 positions x 128 dims = 524288 channels.
+        heads, slots, dims = np.indices((KV_HEADS, MAX_TOKEN, DIM))
+        g = (heads * 4 + dims // 32) * 128 + ((dims // 16) & 1) + 2 * (slots // 32)
+        port = slots % 32
+        lane = dims % 16
+        out[(g * 512 + port * 16 + lane).ravel()] = a.ravel()
+        return np.ascontiguousarray(out)
+    if layout == 'cache_engine_stride':
+        # Board-measured generated kcache2hbm layout, consistent with dlavm
+        # kvcache.py strides (head 16384 B, line 4096 B) and 30b hbm_cache
+        # stride 0x10000 for 4 heads (0x8000 for our 2 heads):
+        # port = t%32, local row g = (h*4+d//32)*128 + ((d//16)&1) + t//32,
+        # lane = d%16, channel ch = g*512 + port*16 + lane.
+        heads, slots, dims = np.indices((KV_HEADS, MAX_TOKEN, DIM))
+        g = (heads * 4 + dims // 32) * 128 + ((dims // 16) & 1) + slots // 32
+        port = slots % 32
+        lane = dims % 16
+        ch = g * 512 + port * 16 + lane
+        out[ch.ravel()] = a.ravel()
+        return np.ascontiguousarray(out)
+    if layout == 'cache_hw_stride':
+        # Derived from dlavm kvcache.py + mvm.py lowering and the 30b generated
+        # header: feature_out_head_stride=16384 B/head, 8 B per key per port,
+        # port p carries dims p*4..p*4+3, so local byte offset is
+        # base + h*16384 + t*8 + (d%4)*2 on port d//4.
+        # q36_upload_feature channel ch = g*512 + p*16 + lane maps to local
+        # g*32+lane*2 on port p, hence g=h*512+t//4, p=d//4,
+        # lane=4*(t%4)+d%4 (a bijection over 2*2048*128 values).
+        heads, slots, dims = np.indices((KV_HEADS, MAX_TOKEN, DIM))
+        g = heads * 512 + slots // 4
+        port = dims // 4
+        lane = 4 * (slots % 4) + dims % 4
+        out[(g * 512 + port * 16 + lane).ravel()] = a.ravel()
+        return np.ascontiguousarray(out)
     if layout != 'mvm_wt_stride':
         heads, slots, dims = np.indices((KV_HEADS, MAX_TOKEN, DIM))
         if layout == 'head_pos_dim': ch = heads * MAX_TOKEN * DIM + slots * DIM + dims

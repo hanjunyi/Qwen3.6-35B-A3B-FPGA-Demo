@@ -51,3 +51,32 @@ extern "C" int q36_fa_cumulative_io(HANDLE h,void* opaque,int last_token,
         return 0;
     }catch(const std::exception& e){error=e.what();return -1;}
 }
+
+// Diagnostic: download one complete cache storage in q36_upload_feature channel
+// order (32 ports x 32768 B, 4096 B chunks) so host code can locate where the
+// generated kcache2hbm step actually placed known K/V values.
+static void q36_fa_cum_download(Q36NativeIO& io,float* x,int channels,uint64_t local) {
+    const size_t groups=(channels+511)/512,n=groups*32;
+    io.reserve(n);
+    const size_t chunk=4096;
+    for(int port=0;port<32;++port) {
+        for(size_t off=0;off<n;off+=chunk)
+            io.transfer_at(false,uint64_t(port)*(1ull<<28)+local+off,
+                           std::min(chunk,n-off),(local&4095)+off);
+        const uint16_t* src=reinterpret_cast<const uint16_t*>(io.buffer+(local&4095));
+        for(size_t g=0;g<groups;++g)for(int lane=0;lane<16;++lane) {
+            size_t ch=g*512+port*16+lane;
+            x[ch]=ch<size_t(channels)?q36_float(src[g*16+lane]):0.f;
+        }
+    }
+}
+extern "C" int q36_fa_cache_dump_plane(HANDLE h,void* opaque,int layer,int slot,float* plane) {
+    try {
+        if(!h||!opaque||slot<0||slot>=4||!plane)throw std::runtime_error("Invalid plane dump");
+        auto& io=*static_cast<Q36NativeIO*>(opaque);
+        Q36ActiveDevice active(h);
+        uint64_t base=0x0fc00000+uint64_t(layer/4)*0x20000+uint64_t(slot)*0x8000;
+        q36_fa_cum_download(io,plane,FA_CUM_CACHE_CHANNELS,base);
+        return 0;
+    }catch(const std::exception& e){error=e.what();return -1;}
+}
