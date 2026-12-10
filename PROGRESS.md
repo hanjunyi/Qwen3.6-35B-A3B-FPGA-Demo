@@ -173,6 +173,11 @@ Updated: 2026-12-07
 - Synthetic same-board pair: step0 cosine~1.0/rel_l2~0.0024; step1+ rel_l2~0.64 -> cumulative KV cache exactness still blocked by 30b per-slot/AUX address-plan semantics not expressible in a CSR-only single graph.
 - Dialog: 8-token IDs/text exact (decode 1.387 device vs 1.475 cpu TPS); 64-token generation diverges (24 vs 27 tokens, decode 1.415 vs 1.523 TPS). Short dialogs usable, long-context acceptance pending. No commit/push.
 
+## Cumulative KV-cache diagnostic gate (new uncommitted work)
+
+- Added tools/diagnose_fa_kv.py reproducing the NPU attention cumulative cache gap: step0 rel_l2~0.0025 (FP16), step1~0.642, step2~0.723, step3~0.769; status DIAGNOSTIC, added as kv_gap_diagnostic board step in verify_gdn_kn.py. Removed failed diagnostic switches (cache_stride/cache_high/slot_comp) from production fa_io.inc, kept q36_fa_probe for step-level debug; host contract test guards no switch reintroduction.
+- Sweeps of cache token stride, high address bits and 30b-style per-slot port compensation did not change step1; documented in FULL_ATTENTION_NPU_ALIGNMENT.md. CSR-only single graph cannot express 30b per-slot address plans; next stage needs per-position address plans or host-managed cumulative cache with generated-step scheduling. No default change, no speed claim, no commit/push.
+
 ## Explicit limitations / next work
 
 - Scheme A execution works for tested short chat; broad quality, raw-token discrepancies and long-context accuracy unresolved.

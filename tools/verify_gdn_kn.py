@@ -56,6 +56,8 @@ def main():
                                     '--tokens', '8', '--output', str(output / 'board_mvm_burst_ab.json')]),
             ('board_zero_padding_ab', [sys.executable, '-I', str(ROOT / 'tools/compare_gdn_zero_padding.py'),
                                        '--tokens', '8', '--output', str(output / 'board_zero_padding_ab.json')]),
+            ('kv_gap_diagnostic', [sys.executable, '-I', str(ROOT / 'tools/diagnose_fa_kv.py'),
+                                   '--steps', '4', '--output', str(output / 'kv_gap_diagnostic.json')]),
             ('dialog_alignment', [sys.executable, '-I', str(ROOT / 'tools/compare_gdn_dialogs.py'),
                                   '--prompts', '你好，请用一句话介绍自己。', '请用一句话介绍北京。',
                                   '--order', 'AB', '--max-new-tokens', '8',

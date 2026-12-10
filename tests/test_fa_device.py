@@ -60,5 +60,12 @@ class FADeviceContracts(unittest.TestCase):
         self.assertIn('concatenates the two 2048-context halves back to 4096', python)
 
 
+    def test_no_failed_slot_switch_in_production(self):
+        bridge = (ROOT / 'runtime/fa_io.inc').read_text()
+        for text in ('q36_fa_set_slot_comp', 'q36_fa_set_cache_high', 'q36_fa_set_cache_stride'):
+            self.assertNotIn(text, bridge)
+        self.assertIn('q36_fa_probe', bridge)
+        self.assertTrue((ROOT / 'tools/diagnose_fa_kv.py').exists())
+
 if __name__ == '__main__':
     unittest.main()

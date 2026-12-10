@@ -145,3 +145,15 @@
 - 机制：NPU LN 单算子已修到 FP16 量化级别（rel_l2≈0.00066），但40层累积 + 已记录的 NPU attention 累积 KV cache 不等价（step1 rel_l2≈0.64）会在约第30层后跨过 MoE 路由阈值，导致乱文。CPU 保留前31层 LN 能把 hidden 误差压在阈值内。30b 工程2「1层CPU LN即可」是它的 head_dim128 + per-slot AUX 计划 + 正常 NPU attention 下的结论，不能直接照搬到本模型。
 - 尝试过给 KV cache 绑定加高地址位（`q36_fa_set_cache_high`，0/0x1f/0x0f/0x01），varying 合成对拍结果完全不变，说明该方向不能修累积 cache；保留为诊断开关，不作提速/精度结论。
 - 结论：**`QWEN3_LN_CPU_LAYERS=30` 是当前验证过的正确配置**；默认 -1 与 0 保留语义但属实验路径。板卡健康（compare_gdn_kn PASS），不需要断电重启。
+
+## 累积 KV cache 诊断门与失败假设记录（未提交，接在第十波之后）
+
+为了不让后续重复试错，把剩余 gap 固化成可复现诊断并清掉无效实验开关：
+
+- 新增 `tools/diagnose_fa_kv.py`：同板 CPU FullAttention vs `q36_fa_full` 用同一组 varying 合成输入跑 layer3，逐 token 打印 hidden cosine/relative_l2，输出 JSON 记 `step0_relative_l2` 与 `first_divergent_step`。`evidence/fa_kv_gap_v1.json`：step0 rel_l2≈0.00246（FP16量化），step1≈0.642、step2≈0.723、step3≈0.769；`first_divergent_step=1`。工具状态为 `DIAGNOSTIC`（不是精度门槛，不放宽任何阈值），已加入 `verify_gdn_kn.py` 的板级步骤 `kv_gap_diagnostic`。
+- 生产桥 `runtime/fa_io.inc` 清掉三组无效诊断开关：`q36_fa_set_cache_stride`、`q36_fa_set_cache_high`、`q36_fa_set_slot_comp`，保留 `q36_fa_probe` 逐算子调试 ABI。
+- 失败的假设（不要再重复）：
+  - cache token stride 扫 0/8/32/256/4096/16384 以及 port-stride `1<<28`；
+  - `addr_high32bits` 高字节 0x1f/0x0f/0x01；
+  - 30b 式 per-slot port 补偿 `-last_token<<28` 配 S=8/32/64/128/256/512/1024/2048/4096/8192/16384。全部不改变 step1 的 rel_l2≈0.642（个别更差）。
+- 结论：单图 CSR-only 路径无法表达 30b 式 per-slot 地址计划；要修累积 KV cache 需要按位置生成/重绑定地址计划（AUX-like），或改由 host 直接上传完整累积 cache 的 weight layout 并调用生成图的单个 step 调度。两者都是下一阶段工作；`tests/test_fa_device.py::test_no_failed_slot_switch_in_production` 保证无效开关不再回到生产桥。本轮未改默认、未提速、未提交。

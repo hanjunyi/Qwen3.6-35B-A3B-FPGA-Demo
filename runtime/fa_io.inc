@@ -6,9 +6,6 @@
 static constexpr uint64_t FA_INPUT_BASE=0x0fa10000,FA_INPUT_STRIDE=0x1000;
 static constexpr uint64_t FA_SCRATCH_BASE=0x0fa20000,FA_SCRATCH_STRIDE=0x20000;
 static constexpr uint64_t FA_KV_BASE=0x0fc00000,FA_KV_LAYER_STRIDE=0x20000;
-static uint64_t q36_fa_cache_stride=0,q36_fa_cache_high=0;
-extern "C" void q36_fa_set_cache_high(uint64_t high){q36_fa_cache_high=high;}
-extern "C" void q36_fa_set_cache_stride(uint64_t stride){q36_fa_cache_stride=stride;}
 
 extern "C" int q36_fa_io(HANDLE h,void* opaque,int layer,int token,int last_token,
     const float* q0,const float* q1,const float* k0,const float* k1,
@@ -30,8 +27,7 @@ extern "C" int q36_fa_io(HANDLE h,void* opaque,int layer,int token,int last_toke
         for(int i=0;i<5;++i)runtime[i]=FA_SCRATCH_BASE+uint64_t(i)*FA_SCRATCH_STRIDE;
         uint64_t hbm_cache[4];
         for(int i=0;i<4;++i)
-            hbm_cache[i]=FA_KV_BASE+uint64_t(layer/4)*FA_KV_LAYER_STRIDE+uint64_t(i)*0x8000
-                +uint64_t(last_token)*q36_fa_cache_stride+(q36_fa_cache_high<<32);
+            hbm_cache[i]=FA_KV_BASE+uint64_t(layer/4)*FA_KV_LAYER_STRIDE+uint64_t(i)*0x8000;
         auto started=std::chrono::steady_clock::now();
         q36_fa_full_bind(h,token,last_token,hbm,runtime,hbm_cache);
         io.exec_seconds+=std::chrono::duration<double>(std::chrono::steady_clock::now()-started).count();
