@@ -46,10 +46,6 @@ class FPGA:
         self.lib.q36_set_zero_narrow.restype=C.c_int
         self.lib.q36_zero_stats.argtypes=[C.c_void_p,C.POINTER(C.c_uint64)]
         self.lib.q36_zero_stats.restype=None
-        self.lib.q36_set_start_guard_us.argtypes=[C.c_uint64]
-        self.lib.q36_set_start_guard_us.restype=C.c_int
-        self.lib.q36_set_start_guard_mode.argtypes=[C.c_int]
-        self.lib.q36_set_start_guard_mode.restype=C.c_int
         self.lib.q36_km_f2w_probe.argtypes=[C.c_void_p,C.c_void_p,C.c_uint64,C.c_uint64,C.c_int]
         self.lib.q36_km_f2w_probe.restype=C.c_int
         self.lib.q36_graph_io.argtypes=[C.c_void_p,C.c_void_p,C.c_int,C.POINTER(C.c_uint64),
@@ -300,19 +296,37 @@ class FPGA:
             self.poisoned=True
             raise RuntimeError(self.lib.q36_error().decode())
 
-    def set_start_guard_us(self,us):
-        """Diagnostic A/B only; default stays at the validated 100us guard."""
-        if not 0<=us<=1000:raise ValueError('start guard must be0..1000us')
-        rc=self.lib.q36_set_start_guard_us(int(us))
+    def set_csb_burst(self,enabled):
+        """Diagnostic A/B: coalesced F2W CSR writes vs exact 16x CSB_Write expansion."""
+        rc=self.lib.q36_set_csb_burst(int(enabled))
         if rc:
             self.poisoned=True
             raise RuntimeError(self.lib.q36_error().decode())
 
-    def set_start_guard_mode(self,mode):
-        """Diagnostic: fixed100us (default) or adaptive done-bit completion fence."""
-        modes={'fixed':0,'adaptive':1,'flush':2}
-        if mode not in modes:raise ValueError('mode must be fixed/adaptive/flush')
-        rc=self.lib.q36_set_start_guard_mode(modes[mode])
+    def csr_stats(self):
+        values=(C.c_uint64*4)()
+        self.lib.q36_csr_stats(values)
+        return {'coalesced_burst_calls':int(values[0]),'expanded_burst_calls':int(values[1]),
+                'mvm_burst_calls':int(values[2]),'mvm_burst_expanded_calls':int(values[3])}
+
+    def set_mvm_burst(self,enabled):
+        """Diagnostic A/B: coalesced MVM CSR writes vs exact 33x CSB_Write expansion."""
+        rc=self.lib.q36_set_mvm_burst(int(enabled))
+        if rc:
+            self.poisoned=True
+            raise RuntimeError(self.lib.q36_error().decode())
+
+    def zero_padding_stats(self):
+        if not self.io_handle:return {}
+        values=(C.c_uint64*7)()
+        self.lib.q36_zero_stats(self.io_handle,values)
+        keys=('cold_inits','skipped_writes','skipped_reads','witness_failures','ready_windows','windows','narrow_read_skips')
+        return dict(zip(keys,map(int,values)))
+
+    def set_zero_narrow(self,enabled):
+        """Diagnostic A/B: session zero padding + narrow ports vs original 32-port form."""
+        if not self.io_handle:return
+        rc=self.lib.q36_set_zero_narrow(self.io_handle,int(enabled))
         if rc:
             self.poisoned=True
             raise RuntimeError(self.lib.q36_error().decode())

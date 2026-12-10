@@ -14,13 +14,14 @@ from runtime.moe_merge import verify_moe_merge_manifest
 
 
 class Wave13Tests(unittest.TestCase):
-    def test_flush_is_default_with_fixed_fallback(self):
+    def test_only_posted_write_readback_fence(self):
         hal = (ROOT / 'runtime/fpga_hal.cpp').read_text()
         cli = (ROOT / 'tools/generate.py').read_text()
-        self.assertIn('static int q36_start_guard_mode = 2;', hal)
-        self.assertIn('q36_posted_write_flush', hal)
-        self.assertIn("choices=['fixed','adaptive','flush'],default='flush'", cli)
-        self.assertIn("--start-guard-mode fixed", cli)
+        self.assertIn('q36_posted_write_flush(h, ', hal)
+        for text in ('q36_start_guard_us', 'q36_start_guard_mode', 'q36_wait_done_clear'):
+            self.assertNotIn(text, hal)
+        self.assertIn("'start_fence':'posted_write_readback'", cli)
+        self.assertNotIn('--start-guard', cli)
         self.assertTrue((ROOT / 'tools/probe_start_fence.py').exists())
 
     def test_cumulative_manifest_and_graph(self):

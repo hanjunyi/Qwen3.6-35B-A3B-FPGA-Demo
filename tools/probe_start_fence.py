@@ -39,26 +39,23 @@ def main():
     gain = rng.uniform(-.04, .04, 256).astype(np.float32)
     expected = rms_norm(k, gain).ravel()
     report = {'created_by': 'hanjunyi', 'status': 'RUNNING', 'launches_requested': args.launches,
-              'scope': 'flush posted-write start fence preflight vs fixed/100us'}
+              'scope': 'posted-write readback start fence preflight (single fence)',
+              'start_fence': 'posted_write_readback'}
     try:
         with FPGA(wait_seconds=args.wait_seconds) as board:
             offload = FAOffload(board)
-            results = {}
-            for mode in ('flush', 'fixed'):
-                board.set_start_guard_mode(mode)
-                board.set_start_guard_us(100)
-                before = int(board.lib.q36_launches(board.handle))
-                tick = time.perf_counter()
-                worst = 0.0
-                for _ in range(args.launches):
-                    got = offload.knorm(k, gain).ravel()
-                    worst = max(worst, metrics(got, expected)['relative_l2'])
-                seconds = time.perf_counter() - tick
-                after = int(board.lib.q36_launches(board.handle))
-                results[mode] = {'launches': after - before, 'seconds': seconds,
-                                 'seconds_per_launch': seconds / args.launches,
-                                 'worst_relative_l2': worst}
-            report['modes'] = results
+            before = int(board.lib.q36_launches(board.handle))
+            tick = time.perf_counter()
+            worst = 0.0
+            for _ in range(args.launches):
+                got = offload.knorm(k, gain).ravel()
+                worst = max(worst, metrics(got, expected)['relative_l2'])
+            seconds = time.perf_counter() - tick
+            after = int(board.lib.q36_launches(board.handle))
+            results = {'launches': after - before, 'seconds': seconds,
+                       'seconds_per_launch': seconds / args.launches,
+                       'worst_relative_l2': worst}
+            report['checks'] = results
             report['board_stats'] = board.stats
     except BaseException as exc:
         report['status'] = 'ERROR'
@@ -67,9 +64,7 @@ def main():
     finally:
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_text(json.dumps(report, indent=2) + '\n')
-    ok = (all(r['launches'] == args.launches and r['worst_relative_l2'] < .02
-              for r in results.values())
-          and results['flush']['seconds_per_launch'] < results['fixed']['seconds_per_launch'])
+    ok = (results['launches'] == args.launches and results['worst_relative_l2'] < .02)
     report['status'] = 'PASS' if ok else 'FAIL'
     output.write_text(json.dumps(report, indent=2) + '\n')
     print(json.dumps(report, indent=2), flush=True)

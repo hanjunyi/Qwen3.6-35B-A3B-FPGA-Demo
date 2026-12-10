@@ -157,8 +157,9 @@ class KNBurstContract(unittest.TestCase):
         self.assertIn('q36_mvm_burst_enabled = true', hal)
         self.assertIn('if (!h || base != 130)', hal)
         self.assertIn('h->regs[base + i] = words[i]', hal)
-        self.assertIn('q36_start_guard_us = 100', hal)
-        self.assertIn('std::chrono::microseconds(q36_start_guard_us)', hal)
+        self.assertIn('q36_posted_write_flush(h, ', hal)
+        self.assertNotIn('q36_start_guard_us', hal)
+        self.assertNotIn('q36_wait_done_clear', hal)
         burst = hal[hal.index('extern "C" void CSB_Write_Burst_16'):]
         burst = burst[:burst.index('// Generated csb_burst MVM graphs')]
         self.assertNotIn('pwrite', burst)

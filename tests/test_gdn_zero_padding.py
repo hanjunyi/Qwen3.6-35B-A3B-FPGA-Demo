@@ -41,28 +41,24 @@ class ZeroPaddingContracts(unittest.TestCase):
         hal = (ROOT / 'runtime/fpga_hal.cpp').read_text()
         api = (ROOT / 'runtime/fpga.py').read_text()
         cli = (ROOT / 'tools/generate.py').read_text()
-        for text in ['q36_set_start_guard_us', 'q36_start_guard_us = 100',
-                     'std::chrono::microseconds(q36_start_guard_us)',
-                     'q36_set_start_guard_mode', 'q36_wait_done_clear',
-                     'q36_start_guard_mode = 2']:
-            self.assertIn(text, hal)
-        for text in ['def zero_padding_stats', 'def set_zero_narrow', 'def set_start_guard_us',
-                     'def set_start_guard_mode']:
+        self.assertIn('q36_posted_write_flush', hal)
+        self.assertEqual(hal.count('q36_posted_write_flush(h, '), 3)
+        for text in ['q36_start_guard_us', 'q36_start_guard_mode',
+                     'q36_set_start_guard', 'q36_wait_done_clear',
+                     'std::chrono::microseconds(', 'atomic_signal_fence']:
+            self.assertNotIn(text, hal)
+        for text in ['def zero_padding_stats', 'def set_zero_narrow']:
             self.assertIn(text, api)
-        for text in ['--gdn-zero-narrow-off', '--start-guard-us', '--start-guard-mode',
-                     "report['zero_padding']", "report['gdn_kn']['zero_padding']"]:
+        for text in ['--gdn-zero-narrow-off', "report['zero_padding']",
+                     "report['gdn_kn']['zero_padding']", "'start_fence':'posted_write_readback'"]:
             self.assertIn(text, cli)
-        self.assertIn("'start_guard_mode':effective_mode", cli)
-        self.assertIn("'gdn_fast_start':args.gdn_fast_start", cli)
-        self.assertIn("board.set_start_guard_mode(effective_mode)", cli)
-        self.assertIn("effective_mode='flush' if args.gdn_fast_start else args.start_guard_mode", cli)
-        self.assertIn("choices=['fixed','adaptive','flush'],default='flush'", cli)
-        guard = (ROOT / 'tools/compare_start_guard.py').read_text()
-        self.assertIn("choices=['fixed','adaptive','flush']", guard)
-        self.assertIn("board.set_start_guard_mode('fixed')", guard)
+        for text in ['--start-guard-us', '--start-guard-mode', '--gdn-fast-start',
+                     'start_guard_mode', 'start_guard_us']:
+            self.assertNotIn(text, cli)
+        self.assertFalse((ROOT / 'tools/compare_start_guard.py').exists())
 
     def test_ab_tools_use_same_board_and_finite_wait(self):
-        for name in ['compare_gdn_zero_padding.py', 'compare_start_guard.py']:
+        for name in ['compare_gdn_zero_padding.py']:
             text = (ROOT / 'tools' / name).read_text()
             self.assertIn('Created by hanjunyi', text[:120])
             self.assertIn('FPGAInUseError', text)
@@ -75,9 +71,6 @@ class ZeroPaddingContracts(unittest.TestCase):
         narrow = (ROOT / 'tools/compare_gdn_zero_padding.py').read_text()
         self.assertIn('run_arm(board, provider, assets, tokens, False, args.backend)', narrow)
         self.assertIn('run_arm(board, provider, assets, tokens, True, args.backend)', narrow)
-        guard = (ROOT / 'tools/compare_start_guard.py').read_text()
-        self.assertIn('run_arm(board, provider, assets, tokens, 100, args.backend)', guard)
-        self.assertIn('board.set_start_guard_us(100)', guard)
 
 
     def test_narrow_result_reads_and_device_contract(self):
@@ -105,20 +98,12 @@ class ZeroPaddingContracts(unittest.TestCase):
         for text in ["choices=['AB', 'BA', 'ABBA']", "'--no-mtp', '--backend', 'fpga'",
                      'generated_ids', 'decode_ratio', 'hardware_unavailable',
                      'No further board jobs; no retries or kills',
-                     '--guard-a', '--guard-b', '--same-backend', '--context-ids',
-                     '--mode-a', '--mode-b', "'mode_by_arm'",
-                     "or args.mode_a != 'fixed' or args.mode_b != 'fixed'",
+                     '--same-backend', '--context-ids', "'start_fence'",
                      "'diagnostic_only'", "'production_promoted': False"]:
             self.assertIn(text, dialogs)
         self.assertNotIn('kill(', dialogs)
         self.assertNotIn('LOCK_PATH', dialogs)
-        speed = (ROOT / 'tools/verify_generate_speed.py').read_text()
-        self.assertIn('Created by hanjunyi', speed[:120])
-        for text in ["choices=MODES", "'--start-guard-mode', mode", '--gdn-fast-start',
-                     '--fast-start', 'decode_ratio',
-                     'diagnostic_only', 'hardware_unavailable']:
-            self.assertIn(text, speed)
-        self.assertNotIn('kill(', speed)
+        self.assertFalse((ROOT / 'tools/verify_generate_speed.py').exists())
 
 
     def test_engineering5_ab_n32_channel_width_is_native(self):

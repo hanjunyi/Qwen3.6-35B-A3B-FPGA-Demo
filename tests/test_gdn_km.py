@@ -35,8 +35,9 @@ class KMContracts(unittest.TestCase):
         hal = (ROOT / 'runtime/fpga_hal.cpp').read_text()
         self.assertIn('generated_gdn_km/bindings_gdn_km.h', hal)
         self.assertIn('gdn_km_io.inc', hal)
-        self.assertIn('q36_start_guard_us = 100', hal)
-        self.assertIn('std::chrono::microseconds(q36_start_guard_us)', hal)
+        self.assertIn('q36_posted_write_flush(h, ', hal)
+        self.assertNotIn('q36_start_guard_us', hal)
+        self.assertNotIn('q36_wait_done_clear', hal)
 
     def test_cli_guards(self):
         cli = (ROOT / 'tools/generate.py').read_text()

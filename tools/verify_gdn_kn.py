@@ -19,10 +19,6 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', required=True)
     parser.add_argument('--skip-board', action='store_true')
-    parser.add_argument('--include-guard-diagnostics', action='store_true',
-                        help='Add diagnostic guard100-vs-50 dialog pairs (default guard unchanged)')
-    parser.add_argument('--include-flush-diagnostics', action='store_true',
-                        help='Add diagnostic fixed-vs-flush start-mode dialog pairs (default unchanged)')
     args = parser.parse_args()
     output = Path(args.output)
     if output.exists():
@@ -75,21 +71,6 @@ def main():
                                   '--order', 'AB', '--max-new-tokens', '8',
                                   '--output', str(output / 'dialog_alignment')])
         ]
-        if args.include_flush_diagnostics:
-            board_steps.append(
-                ('flush_dialogs', [sys.executable, '-I', str(ROOT / 'tools/compare_gdn_dialogs.py'),
-                                   '--same-backend', 'c-k-narrow', '--mode-b', 'flush',
-                                   '--order', 'AB', '--prompts', '你好，请用一句话介绍自己。',
-                                   '--max-new-tokens', '8',
-                                   '--output', str(output / 'flush_dialogs')]))
-        if args.include_guard_diagnostics:
-            board_steps.append(
-                ('guard50_dialogs', [sys.executable, '-I', str(ROOT / 'tools/compare_gdn_dialogs.py'),
-                                     '--same-backend', 'c-k-narrow', '--guard-a', '100',
-                                     '--guard-b', '50', '--order', 'AB',
-                                     '--prompts', '你好，请用一句话介绍自己。',
-                                     '--max-new-tokens', '8',
-                                     '--output', str(output / 'guard50_dialogs')]))
         for name, command in board_steps:
             rc, log = run(name, command, 'board_exactness')
             if 'FPGA xdma0 is busy' in log or 'already opened by PID' in log:

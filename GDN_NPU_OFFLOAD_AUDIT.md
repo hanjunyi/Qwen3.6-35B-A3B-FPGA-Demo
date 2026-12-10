@@ -11,7 +11,7 @@
 | 位置18冷步供正零、暖步复用padding | **已做** | 会话级 `kn_padding_ready/generation`，冷witness、可选warm witness；`cold_calls=1`、`witness_failures=0` |
 | 暖步启动/组数不变 | **已做（语义等价）** | recurrence 196 START、全GDN215 START，与`c-full-stage`相同；无AUX组 |
 | R65–R67 合写 | **非AUX类比已做** | `csb_burst=True` 生成 `CSB_Write_Burst_16`，MVM侧 `CSB_Write_Burst_33`；同板A/B逐位一致、无速度收益 |
-| R73 独立启动 / R64/R129 完成栅栏 | **部分** | 固定100us guard + `CSB_Read`轮询；`--gdn-fast-start`(flush)与`--start-guard-us`为诊断，adaptive失败保留 |
+| R73 独立启动 / R64/R129 完成栅栏 | **已对齐（精简后）** | 唯一栅栏是写 start 后一次 MMIO 读回（`q36_posted_write_flush`）+ 生成图 `CSB_Read` 轮询；100us 固定等待/adaptive/所有 guard 开关已删除，见 WAVE16_GUARD_CLEANUP.md |
 | K搬运宽度与AXI span下降、10,496周期/步省 | **部分等价** | 连续非K布局、窄端口，暖步H2C降约120–204 calls/步；未做R139级周期归因 |
 | 8,928 K padding正零窗验收 | **逐窗审计已做** | 按32B HBM行逐窗计数/失败窗计数（`witness_windows`/`witness_failed_windows`）；板级11264窗与801792窗均0失败；不宣称复现工程5固定样本数字 |
 | 331 AUX组 / 10,582启动/token | **不做（AUX绑定）** | 主线是 generated `model_run` CSR，不导入冻结AUX/ELF/PDI |

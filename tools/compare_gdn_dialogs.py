@@ -29,14 +29,8 @@ def main():
     parser.add_argument('--max-new-tokens', type=int, default=16)
     parser.add_argument('--slots', type=int, default=86)
     parser.add_argument('--wait-seconds', type=float, default=20)
-    parser.add_argument('--guard', type=int, default=None,
-                        help='Optional diagnostic start guard in us for both arms; default keeps100us')
-    parser.add_argument('--guard-a', type=int, default=None, help='Diagnostic guard for arm A only')
-    parser.add_argument('--guard-b', type=int, default=None, help='Diagnostic guard for arm B only')
-    parser.add_argument('--mode-a', choices=['fixed', 'adaptive', 'flush'], default='fixed')
-    parser.add_argument('--mode-b', choices=['fixed', 'adaptive', 'flush'], default='fixed')
     parser.add_argument('--same-backend', choices=['c-full-stage', 'c-k-narrow', 'numpy'],
-                        default=None, help='Use the same GDN backend for both arms (pure guard A/B)')
+                        default=None, help='Use the same GDN backend for both arms')
     parser.add_argument('--context-ids', default=None,
                         help='Comma-separated token IDs for one fixed long-context dialog case')
     args = parser.parse_args()
@@ -45,11 +39,6 @@ def main():
         raise FileExistsError(output)
     if not 1 <= args.max_new_tokens <= 256 or not args.prompts:
         raise ValueError('Invalid prompt/token limits')
-    guards = {'A': args.guard_a if args.guard_a is not None else args.guard,
-              'B': args.guard_b if args.guard_b is not None else args.guard}
-    for value in guards.values():
-        if value is not None and not 0 <= value <= 1000:
-            raise ValueError('guard must be0..1000us')
     arms = dict(ARMS)
     if args.same_backend:
         arms = {'A': args.same_backend, 'B': args.same_backend}
@@ -66,11 +55,9 @@ def main():
     env = dict(os.environ, OPENBLAS_NUM_THREADS='1', OMP_NUM_THREADS='1')
     report = {'created_by': 'hanjunyi',
               'scope': 'multi-prompt dialog ID/text/EOS exactness and prefill/decode speed',
-              'order': args.order, 'arms': arms, 'guard_us': args.guard,
-              'guard_by_arm': guards, 'mode_by_arm': {'A': args.mode_a, 'B': args.mode_b},
-              'same_backend': args.same_backend,
-              'diagnostic_only': (any(v not in (None, 100) for v in guards.values())
-                                  or args.mode_a != 'fixed' or args.mode_b != 'fixed'),
+              'order': args.order, 'arms': arms, 'same_backend': args.same_backend,
+              'start_fence': 'posted_write_readback',
+              'diagnostic_only': True,
               'production_promoted': False,
               'status': 'RUNNING', 'prompts': []}
     try:
@@ -92,18 +79,12 @@ def main():
                     command += ['--ids', case['context_ids']]
                 else:
                     command += ['--prompt', prompt]
-                if guards[arm] is not None:
-                    command += ['--start-guard-us', str(guards[arm])]
-                mode = args.mode_a if arm == 'A' else args.mode_b
-                if mode != 'fixed':
-                    command += ['--start-guard-mode', mode]
                 started = time.perf_counter()
                 with (output / f'p{index}_{arm}_{repetition}.log').open('w') as log:
                     proc = subprocess.run(command, cwd=str(ROOT), env=env,
                                           stdout=log, stderr=subprocess.STDOUT)
                 log_text = (output / f'p{index}_{arm}_{repetition}.log').read_text(errors='replace')
-                record = {'arm': arm, 'backend': arms[arm], 'guard_us': guards[arm],
-                          'guard_mode': args.mode_a if arm == 'A' else args.mode_b,
+                record = {'arm': arm, 'backend': arms[arm],
                           'exitcode': proc.returncode,
                           'seconds': time.perf_counter() - started}
                 if proc.returncode == 0:
@@ -116,8 +97,7 @@ def main():
                                   board_stats=data.get('board_stats'),
                                   zero_padding=data.get('zero_padding'),
                                   control_device=data.get('optimization', {}).get('control_device'),
-                                  applied_guard_us=data.get('optimization', {}).get('start_guard_us'),
-                                  applied_guard_mode=data.get('optimization', {}).get('start_guard_mode'))
+                                  start_fence=data.get('optimization', {}).get('start_fence'))
                 entry['runs'].append(record)
                 print(json.dumps({k: record.get(k) for k in
                                   ('arm', 'exitcode', 'status', 'prefill_tps', 'decode_tps')},

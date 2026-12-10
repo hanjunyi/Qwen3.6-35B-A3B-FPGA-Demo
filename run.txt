@@ -176,3 +176,11 @@ QWEN3_LN_CPU_LAYERS=30 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools
 python3 -I tools/verify_gdn_tickets.py --output evidence/my_tickets.json；python3 -I tests/test_gdn_alignment_wave15.py
 实测该命令 decode1.259/prefill1.155 TPS（witness逐窗读回开销，默认关闭不受影响）；全套回归/tmp/vkn_wave15/SUMMARY.json PASS。
 剩余硬限制项见WAVE15_ALIGNMENT.md第5节；未commit/push。
+
+第十六次精简（新增未提交）：删除100us固定启动等待与全套guard开关，只保留posted-write MMIO读回栅栏。
+生效变化：--start-guard-us/--start-guard-mode/--gdn-fast-start、compare_start_guard.py、verify_generate_speed.py 均已删除；
+run.json的optimization用start_fence=posted_write_readback标识（不再有start_guard_us/start_guard_mode字段）。
+部署前自检：OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/probe_start_fence.py --launches 200 --output evidence/my_fence.json
+验收命令（与已提交基线同条件，8ID/text应一致）：
+QWEN3_LN_CPU_LAYERS=30 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/generate.py --no-mtp --backend fpga --moe-backend batch --moe-prefill-groups --expert-slots 86 --fpga-wait-seconds 120 --prompt '你好，请用一句话介绍自己。' --max-new-tokens 8 --output runs/my_cleanup
+实测 decode1.838/prefill1.679 TPS；全套回归/tmp/vkn_cleanup/SUMMARY.json PASS。历史命令中guard相关参数已失效；详情WAVE16_GUARD_CLEANUP.md；未commit/push。

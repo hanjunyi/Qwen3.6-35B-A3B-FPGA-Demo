@@ -1,6 +1,8 @@
 <!-- Created by hanjunyi -->
 # Qwen3.6-35B-A3B 独立 FPGA Demo（方案A）
 
+> **当前启动栅栏（第十六次精简后）**：只有一次 posted-write MMIO 读回（`q36_posted_write_flush`），没有 100us 固定等待、没有 guard 模式开关。历史波次章节里提到的 `--start-guard-us` / `--start-guard-mode` / `--gdn-fast-start` / `tools/compare_start_guard.py` 已删除，`run.json` 用 `optimization.start_fence=posted_write_readback` 标识；部署前自检 `tools/probe_start_fence.py`。详见 **WAVE16_GUARD_CLEANUP.md**。
+
 ## 部署时只需本工程
 
 **构建和推理不依赖 Compiler、Quant、MoE_Flow、旧dlavm、Qwen3.5或原模型目录。**
