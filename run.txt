@@ -269,3 +269,7 @@ Compiler script/only_hbm/qwen36_fa_gate.py 生成output_fa_gate/(3步ACT/EW/scal
 第二十五次（仅新增失败文档，代码回退到已提交版本）：尝试把decode专家链7→6steps(scale EW合并进up_bn gain)，启动72→63但三轮配对整网均值持平；小批prefill融合链三轮IDs/text全分叉、DMA仅少64次。两方向均否决并回退，WAVE25_SCALE_MERGE_FAILURE.md记录证据；工作区代码与HEAD一致。
 当前默认7-step decode专家链为实测最优；host侧搬运/启动次数优化到当前bitstream极限，再提速需RTL一次start多step/资产压缩等大改(需授权)。
 验收命令仍为2.019基线命令(默认链开)；未commit/push。
+
+第二十六次（新增未提交）：C++ FP32 GDN设为默认(--gdn-backend cpp)，runtime/cpu_kernels.cpp把每步3个堆分配scratch移入GDNState复用；--gdn-backend numpy保留回退。
+三轮同板配对：decode均值1.984→2.065 TPS(+4.1%)、prefill1.701→1.772、cpu_math_s2.417→1.608(-33%)，IDs/text三轮逐位一致；MTP默认smoke PASS；契约tests/test_gdn_cpp_default_wave26.py。
+验收：2.019基线命令(默认cpp GDN+7-step decode专家链)；对照加--gdn-backend numpy。精度边界不变(GDN仍是CPU FP32，不上设备)。详情WAVE26_CPP_GDN.md；未commit/push。

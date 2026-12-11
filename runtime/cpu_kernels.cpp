@@ -14,11 +14,15 @@ static float sigmoid(float x) {
 }
 struct GDNState {
     std::vector<float> conv,rate,dt,norm,state,history;
+    // Per-step scratch owned by the session: avoid three heap allocations for
+    // every GDN step (30 layers x every token). Fully overwritten each step.
+    std::vector<float> mixed,q,k;
     uint64_t position=0;
     float eps;
     GDNState(const float* c,const float* a,const float* d,const float* n,float e):
         conv(c,c+8192*4),rate(32),dt(d,d+32),norm(n,n+128),
-        state(32*128*128,0),history(3*8192,0),eps(e) {
+        state(32*128*128,0),history(3*8192,0),eps(e),
+        mixed(8192),q(2048),k(2048) {
         for(int h=0;h<32;++h)rate[h]=std::exp(a[h]);
     }
 };
@@ -52,7 +56,7 @@ static int gdn_step(void* p,const float* raw,const float* z,
                     const float* a,const float* b,float* out,bool core_only){
     try {
         auto& g=*static_cast<GDNState*>(p);
-        std::vector<float> mixed(8192),q(2048),k(2048);
+        auto& mixed=g.mixed;auto& q=g.q;auto& k=g.k;
         for(int ch=0;ch<8192;++ch){
             float t=g.history[ch]*g.conv[ch*4];
             t+=g.history[8192+ch]*g.conv[ch*4+1];

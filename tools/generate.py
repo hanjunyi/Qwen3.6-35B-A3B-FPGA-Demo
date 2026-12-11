@@ -36,7 +36,7 @@ def main():
                    help='NPU Q/K RMSNorm, partial-RoPE64 and sigmoid output gate (default: host precision path)')
     p.add_argument('--attention-backend',choices=['cpu','device'],default='device',
                    help='cpu: numpy FullAttention (default); device: experimental generated NPU attention graph')
-    p.add_argument('--gdn-backend',choices=['numpy','cpp','c1','c1-fused','c-hybrid','c-full','c-hybrid-stage','c-full-stage','c-k-narrow','c-k-multihead'],default='numpy',help='GDN backend: default numpy(A), cpp CPU, C1/C-family experiments, staged C, or experimental K-narrow staged C')
+    p.add_argument('--gdn-backend',choices=['numpy','cpp','c1','c1-fused','c-hybrid','c-full','c-hybrid-stage','c-full-stage','c-k-narrow','c-k-multihead'],default='cpp',help='GDN backend: default cpp (C++ FP32 GDN), numpy, C1/C-family experiments, staged C, or experimental K-narrow staged C')
     p.add_argument('--prompt',default='你好，请简单介绍你自己。')
     p.add_argument('--ids');p.add_argument('--max-new-tokens',type=int,default=8)
     p.add_argument('--expert-slots',type=int,default=24,
