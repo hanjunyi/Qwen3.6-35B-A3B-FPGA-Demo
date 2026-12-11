@@ -265,3 +265,7 @@ decode专家链(1)已第22次融合；prefill专家批(2)本轮扩展q36_moe_res
 Compiler script/only_hbm/qwen36_fa_gate.py 生成output_fa_gate/(3步ACT/EW/scale) → Demo generated_fa_gate/；runtime/fa_resident_io.inc一次入口串q36_fa_full(10step)+gate(3step)+o_proj MVM，runtime/fa_resident.py用optimal sigmoid ACT表+2^8 scale平面+2^-8 BN gain；--fa-resident默认关。
 逐段隔离全部正确(FA core紧凑逐位一致、ACT 0.4%、EW 0.4%、o_proj缩放6.6e-6)，但整链 vs host rel L2 0.121；整网A/B decode1.948→2.039、dma_calls631833→816178(+29%)、IDs/text分叉(23vs36 IDs)。
 结论：不放宽门槛、不推广，保留默认关闭诊断开关；失败证据WAVE23_FA_RESIDENT.md，HOST_HBM_BOUNDARY_AUDIT.md #5状态已更新。验收/复现：python3 -I tools/compare_fa_resident.py --output evidence/my_fa_resident_ab。未commit/push。
+
+第二十五次（仅新增失败文档，代码回退到已提交版本）：尝试把decode专家链7→6steps(scale EW合并进up_bn gain)，启动72→63但三轮配对整网均值持平；小批prefill融合链三轮IDs/text全分叉、DMA仅少64次。两方向均否决并回退，WAVE25_SCALE_MERGE_FAILURE.md记录证据；工作区代码与HEAD一致。
+当前默认7-step decode专家链为实测最优；host侧搬运/启动次数优化到当前bitstream极限，再提速需RTL一次start多step/资产压缩等大改(需授权)。
+验收命令仍为2.019基线命令(默认链开)；未commit/push。
