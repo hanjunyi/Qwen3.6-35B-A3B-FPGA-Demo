@@ -299,3 +299,9 @@ User pointed out the quant script already calibrates MTP with a quantized INT4 m
 ## Wave 26: C++ FP32 GDN default and kernel scratch reuse (new uncommitted work)
 
 - Only Compiler/Demo editable; all other projects read-only. Focused on the remaining in-project CPU hotspot: scheme-A GDN (`cpu_math_s` ~2.4s/24.6s wall). `--gdn-backend cpp` (same FP32 math, `runtime/cpu_kernels.cpp`) was historically unproven end-to-end; three same-board paired rounds vs numpy: decode mean 1.984->2.065 TPS (+4.1%), prefill 1.701->1.772, `cpu_math_s` 2.417->1.608 (-33%), IDs/text exact in all rounds. Set CLI default to `cpp`, keep numpy fallback; moved three per-step heap scratch vectors into `GDNState` for reuse (no numeric change). MTP-default smoke PASS. Contract `tests/test_gdn_cpp_default_wave26.py`; details WAVE26_CPP_GDN.md. GDN stays CPU FP32 (not device C-family), no threshold relaxation, no commit/push.
+
+## Wave 27: C++ GDN micro-optimization (new uncommitted work)
+
+- Kept the verified cpp default. Tried OpenMP over independent GDN heads (no FP32 rounding change): 1 vs 4 threads made decode 2.046->1.613, cpu_math_s 1.629->2.363 (thread-team overhead + wider affinity hurting MMIO/DMA); fully reverted to HEAD.
+- Kept `-march=native` on `cpu_kernels.so` only (`-ffp-contract=off` retained; target machine rebuilds locally). Three paired build-alternating rounds: IDs/text exact, cpu_math_s mean 1.614->1.588 (-1.6%), decode mean 2.045->2.051 (+0.3%, within noise). Free same-precision micro-opt, no claimed end-to-end speedup.
+- Contracts `tests/test_march_native_wave27.py` registered in the harness; details WAVE27_MICRO_OPT.md. Host arithmetic tuning exhausted; next topic is pure-NPU GDN per user. No commit/push.

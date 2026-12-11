@@ -273,3 +273,5 @@ Compiler script/only_hbm/qwen36_fa_gate.py 生成output_fa_gate/(3步ACT/EW/scal
 第二十六次（新增未提交）：C++ FP32 GDN设为默认(--gdn-backend cpp)，runtime/cpu_kernels.cpp把每步3个堆分配scratch移入GDNState复用；--gdn-backend numpy保留回退。
 三轮同板配对：decode均值1.984→2.065 TPS(+4.1%)、prefill1.701→1.772、cpu_math_s2.417→1.608(-33%)，IDs/text三轮逐位一致；MTP默认smoke PASS；契约tests/test_gdn_cpp_default_wave26.py。
 验收：2.019基线命令(默认cpp GDN+7-step decode专家链)；对照加--gdn-backend numpy。精度边界不变(GDN仍是CPU FP32，不上设备)。详情WAVE26_CPP_GDN.md；未commit/push。
+
+第二十七次（新增未提交）：维持已验证cpp默认，继续同精度提速。OpenMP并行GDN 32 heads实测更慢(decode2.046→1.613、cpu_math1.629→2.363，每步线程组开销+多核affinity伤害MMIO/DMA)，四文件回退HEAD；保留tools/build.py里cpu_kernels.so的-march=native(-ffp-contract=off不变，目标机本地重建)。三轮配对：IDs/text逐位一致，cpu_math均值1.614→1.588(-1.6%)，decode均值2.045→2.051(+0.3%在噪声内)。仅免费微优化、不宣称整网提速；契约tests/test_march_native_wave27.py，详情WAVE27_MICRO_OPT.md。验收仍为2.019基线命令；未commit/push。
