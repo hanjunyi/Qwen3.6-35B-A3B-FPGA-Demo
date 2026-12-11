@@ -1,0 +1,96 @@
+# Created by hanjunyi
+"""30b-style resident expert chain: generated header owns all CSR steps.
+
+One native entry uploads the (binary-scaled) input, runs N fused 7-step chains
+(gate/up MVM -> SiLU ACT -> elementwise mul -> binary scale EW -> down MVM) with
+intermediates in HBM, and reads back only the final per-item result. Binary input
+scaling of FPGALinear._scaled is reproduced with exact power-of-two FP16 BN gain
+and scale planes, so no host FP32 arithmetic is needed between steps.
+
+Scope: decode calls (count<=9, common_input=True). Prefill expert batches keep
+the existing exact batch path. RESEARCH_ONLY diagnostic switch, default off.
+"""
+import ctypes as C
+import hashlib
+import json
+from pathlib import Path
+import numpy as np
+from runtime.c_activations import table
+from runtime.cpp_math import PTR
+from runtime.layout import identity_bn
+
+ROOT = Path(__file__).resolve().parents[1]
+MOE_RES_LUT = 0x0e930000
+MOE_RES_PLANES = 0x0e940000
+PLANE_BYTES = 352  # gate/up BN 64 + scale 32 + down BN 256 bytes per port/item
+SCALE_EXP = 8      # device binary scale 2^8 for the down-projection input
+
+
+def verify_moe_resident_manifest():
+    path = ROOT / 'generated_moe_resident/manifest_moe_resident.json'
+    if not path.exists():
+        raise FileNotFoundError('generated_moe_resident missing; export Compiler output_moe_resident first')
+    m = json.loads(path.read_text())
+    if m.get('schema') != 'q36-moe-resident-v1' or m.get('steps') != 7:
+        raise ValueError('Unsupported resident MoE chain manifest')
+    g = m['graph']
+    header = ROOT / 'generated_moe_resident' / g['header']
+    if hashlib.sha256(header.read_bytes()).hexdigest() != g['sha256']:
+        raise ValueError('Resident MoE chain header fingerprint mismatch')
+    return m
+
+
+class MoeResident:
+    def __init__(self, provider):
+        verify_moe_resident_manifest()
+        self.provider = provider
+        self.board = provider.board
+        lib = self.board.lib
+        lib.q36_moe_resident_io.argtypes = [C.c_void_p, C.c_void_p, C.c_int, C.c_int,
+                                            PTR, C.POINTER(C.c_uint64), PTR]
+        lib.q36_moe_resident_io.restype = C.c_int
+        # The 16-segment secant ACT table makes some prompts diverge; the more
+        # accurate optimal/equal-error table keeps greedy output identical to
+        # the exact CPU-SiLU batch path. Scoped to this chain's LUT only.
+        self.board._dma(0, MOE_RES_LUT, data=table('silu', 'optimal'))
+        self.calls = 0
+
+    def apply(self, inputs, prefixes, common_input=False):
+        count = len(prefixes)
+        if count > 9 or not common_input:
+            return None  # prefill / large batches: keep the exact batch path
+        x = np.asarray(inputs, dtype=np.float16).astype(np.float32).reshape(2048)
+        data, factor = self.provider._scaled(x)
+        planes = np.zeros((32, count * PLANE_BYTES), dtype=np.uint8)
+        params = []
+        inv_in = 1.0 / factor
+        scale = float(2 ** SCALE_EXP)
+        inv_scale = 1.0 / scale
+        for item, prefix in enumerate(prefixes):
+            off = item * PLANE_BYTES
+            planes[:, off:off + 64] = identity_bn(512, inv_in).view(np.uint8).reshape(32, 64)
+            half = np.float16(scale).view(np.uint16).item()
+            planes[:, off + 64:off + 96] = np.full((32, 16), half, dtype=np.uint16).view(np.uint8)
+            planes[:, off + 96:off + 352] = identity_bn(2048, inv_scale).view(np.uint8).reshape(32, 256)
+            params.extend([
+                self.provider._weight(prefix + '.gate_proj', 2048, 512),
+                MOE_RES_PLANES + off,
+                MOE_RES_LUT,
+                self.provider._weight(prefix + '.up_proj', 2048, 512),
+                MOE_RES_PLANES + off,  # same inverse-input BN gain
+                MOE_RES_PLANES + off + 64,
+                self.provider._weight(prefix + '.down_proj', 512, 2048),
+                MOE_RES_PLANES + off + 96,
+            ])
+        self.board.upload(planes, MOE_RES_PLANES)
+        flat = np.ascontiguousarray(data.reshape(2048), dtype=np.float32)
+        result = np.empty(count * 2048, dtype=np.float32)
+        addresses = (C.c_uint64 * len(params))(*params)
+        self.board._record_native(lambda: self.board.lib.q36_moe_resident_io(
+            self.board.handle, self.board.io_handle, count, 1,
+            flat.ctypes.data_as(PTR), addresses, result.ctypes.data_as(PTR)))
+        if not np.isfinite(result).all():
+            self.board.poisoned = True
+            raise ValueError('Nonfinite resident MoE chain output')
+        self.calls += 1
+        return result.reshape(count, 2048).astype(np.float16).astype(np.float32)

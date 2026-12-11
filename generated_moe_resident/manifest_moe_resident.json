@@ -1,0 +1,207 @@
+{
+  "created_by": "hanjunyi",
+  "schema": "q36-moe-resident-v1",
+  "pipeline": "adr -> infer_type -> backend.build -> get_source",
+  "status": "RESEARCH_ONLY",
+  "production_promoted": false,
+  "graph": {
+    "name": "q36_moe_resident",
+    "header": "q36_moe_resident.h",
+    "sha256": "ed0e598495767ff7450d89388f8f6d768692a8846d0956ff7a12572b16255651",
+    "inputs": [
+      {
+        "name": "x",
+        "symbol": "hbm0",
+        "offset": 0,
+        "shape": [
+          1,
+          1,
+          2048
+        ],
+        "address": 0,
+        "bytes_per_port": 128
+      }
+    ],
+    "outputs": [
+      {
+        "name": "out",
+        "symbol": "runtime3",
+        "offset": 0,
+        "shape": [
+          1,
+          1,
+          2048
+        ],
+        "address": 234881120,
+        "bytes_per_port": 128
+      }
+    ],
+    "parameters": [
+      {
+        "name": "gate_w",
+        "symbol": "hbm1",
+        "offset": 0,
+        "shape": [
+          512,
+          2048
+        ],
+        "address": 128,
+        "bytes_per_port": 16896
+      },
+      {
+        "name": "gate_bn",
+        "symbol": "hbm2",
+        "offset": 0,
+        "shape": [
+          512
+        ],
+        "address": 17024,
+        "bytes_per_port": 64
+      },
+      {
+        "name": "silu_lut",
+        "symbol": "hbm3",
+        "offset": 0,
+        "shape": [
+          1536
+        ],
+        "address": 17088,
+        "bytes_per_port": 128
+      },
+      {
+        "name": "up_w",
+        "symbol": "hbm4",
+        "offset": 0,
+        "shape": [
+          512,
+          2048
+        ],
+        "address": 17216,
+        "bytes_per_port": 16896
+      },
+      {
+        "name": "up_bn",
+        "symbol": "hbm5",
+        "offset": 0,
+        "shape": [
+          512
+        ],
+        "address": 34112,
+        "bytes_per_port": 64
+      },
+      {
+        "name": "scale",
+        "symbol": "hbm6",
+        "offset": 0,
+        "shape": [
+          1,
+          1,
+          512
+        ],
+        "address": 34176,
+        "bytes_per_port": 32
+      },
+      {
+        "name": "down_w",
+        "symbol": "hbm7",
+        "offset": 0,
+        "shape": [
+          2048,
+          512
+        ],
+        "address": 34208,
+        "bytes_per_port": 18432
+      },
+      {
+        "name": "down_bn",
+        "symbol": "hbm8",
+        "offset": 0,
+        "shape": [
+          2048
+        ],
+        "address": 52640,
+        "bytes_per_port": 128
+      }
+    ],
+    "storage": {
+      "hbm0": {
+        "address": 0,
+        "bytes_per_port": 128
+      },
+      "hbm1": {
+        "address": 128,
+        "bytes_per_port": 16896
+      },
+      "hbm2": {
+        "address": 17024,
+        "bytes_per_port": 64
+      },
+      "hbm3": {
+        "address": 17088,
+        "bytes_per_port": 128
+      },
+      "hbm4": {
+        "address": 17216,
+        "bytes_per_port": 16896
+      },
+      "hbm5": {
+        "address": 34112,
+        "bytes_per_port": 64
+      },
+      "hbm6": {
+        "address": 34176,
+        "bytes_per_port": 32
+      },
+      "hbm7": {
+        "address": 34208,
+        "bytes_per_port": 18432
+      },
+      "hbm8": {
+        "address": 52640,
+        "bytes_per_port": 128
+      },
+      "runtime0": {
+        "address": 234881024,
+        "bytes_per_port": 32
+      },
+      "runtime1": {
+        "address": 234881056,
+        "bytes_per_port": 32
+      },
+      "runtime2": {
+        "address": 234881088,
+        "bytes_per_port": 32
+      },
+      "runtime3": {
+        "address": 234881120,
+        "bytes_per_port": 128
+      }
+    }
+  },
+  "steps": 7,
+  "operator_chain": [
+    "mvm_f16xi4(gate)",
+    "activate(silu)",
+    "elementwise mul",
+    "mvm_f16xi4(up)",
+    "elementwise mul(act,up)",
+    "elementwise mul(binary scale)",
+    "mvm_f16xi4(down)"
+  ],
+  "parameter_layout": [
+    "gate_w",
+    "gate_bn",
+    "silu_lut",
+    "up_w",
+    "up_bn",
+    "scale",
+    "down_w",
+    "down_bn"
+  ],
+  "scratch_params": 3,
+  "limitations": [
+    "16-segment ACT table approximates FP32 SiLU (30b ops->act analogue)",
+    "one expert chain per model_run; item loop is in the Demo native bridge",
+    "all storage addresses supplied by the Demo bridge"
+  ]
+}

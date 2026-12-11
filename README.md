@@ -118,6 +118,10 @@ OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/compare_gdn_dialogs.py
 
 `QWEN3_LN_CPU_LAYERS` 默认 -1：负数表示全部 LN 走 NPU；`N>=0` 表示 decoder 层 0..N 的 LN0/LNQ/LNK/LN1 留 CPU，其余走 NPU；也可用 `--ln-cpu-layers`。Compiler 生成三张 NPU LN 图并 export 到 `generated_ln/`，Demo 的 `runtime/ln.py` + `runtime/ln_io.inc` 负责权重打包与按层选择；主机契约/回归 PASS。板级效果待板卡恢复后验证；详见 **FULL_ATTENTION_NPU_ALIGNMENT.md**。
 
+## 30b 式常驻专家链（新增未提交，默认开启）
+
+`--moe-resident-chain`（默认开启，`--no-moe-resident-chain` 回退）：Compiler 生成 7 步连续 CSR 的 `generated_moe_resident/q36_moe_resident.h`，一次 native 入口只上传输入与读回最终结果，中间结果留 HBM；实测 decode 1.928→2.041 TPS、dma_calls -4.3%，IDs/text 逐位一致。仅覆盖 decode 专家链，详见 **WAVE22_RESIDENT_CHAIN.md**。
+
 ## MTP 完整技术分析文档（新增未提交）
 
 `MTP_ACCEPTANCE_DEEP_DIVE.md`：从硬件名词入门到两边 MVM 算子源码原文（Quant 脚本、Demo 桥接层、工程6 RTL）、全部实测数据、误差累积机制、解决方案与可行性评级。适合详细研究；本轮未改生产代码。

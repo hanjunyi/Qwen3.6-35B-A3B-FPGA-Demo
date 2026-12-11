@@ -22,6 +22,8 @@ def main():
     p.add_argument('--backend',choices=['cpu','fpga'],default='fpga')
     p.add_argument('--ln-cpu-layers',type=int,default=None,
                    help='QWEN3_LN_CPU_LAYERS: -1 (default/env) = all LN on NPU; N>=0 keeps decoder layers 0..N LN on CPU')
+    p.add_argument('--moe-resident-chain',action=argparse.BooleanOptionalAction,default=True,
+                   help='30b-style fused expert chain: generated 7-step header owns gate/up MVM, ACT, MUL, scale EW, down MVM; intermediates stay in HBM (default on; --no-moe-resident-chain restores the exact host-activation batch path)')
     p.add_argument('--moe-npu-act',action=argparse.BooleanOptionalAction,default=False,
                    help='NPU SiLU(gate)*up graph (30b ops->act/elem_mul analogue); default: exact CPU SiLU')
     p.add_argument('--moe-npu-merge',action=argparse.BooleanOptionalAction,default=False,
@@ -215,7 +217,7 @@ def main():
                 if plan.get('schema')!='q36-expert-pool-v1':raise ValueError('Unsupported expert pool plan')
                 pool=[int(x) for x in plan['slots']]
                 if len(pool)!=40:raise ValueError('Expert pool plan must cover 40 layers')
-            provider=FPGALinear(assets,board,args.expert_slots,args.cache_policy,args.cache_horizon,c1_fused=args.gdn_backend=='c1-fused',mtp_assets=mtp_assets,npu_act=args.moe_npu_act,pool=pool)
+            provider=FPGALinear(assets,board,args.expert_slots,args.cache_policy,args.cache_horizon,c1_fused=args.gdn_backend=='c1-fused',mtp_assets=mtp_assets,npu_act=args.moe_npu_act,pool=pool,resident_chain=args.moe_resident_chain)
             if not 0<=args.expert_cache_verify_limit<=1000:raise ValueError('--expert-cache-verify-limit must be0..1000')
             provider.cache.verify_limit=args.expert_cache_verify_limit
             report['optimization']={'native_io':not args.python_io,'debug_clear':args.debug_clear,
@@ -229,6 +231,7 @@ def main():
                                     'fa_npu_offload':args.fa_npu_offload,
                                     'moe_npu_merge':args.moe_npu_merge,
                                     'moe_npu_act':args.moe_npu_act,
+                                    'moe_resident_chain':args.moe_resident_chain,
                                     'ln_cpu_layers':ln_cpu_layers,
                                     'gdn_backend':args.gdn_backend,
                                     'gdn_kn_witness':args.gdn_kn_witness,

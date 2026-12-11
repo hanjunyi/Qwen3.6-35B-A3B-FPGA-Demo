@@ -248,3 +248,10 @@ MTP完整技术分析文档（新增未提交）：MTP_ACCEPTANCE_DEEP_DIVE.md�
 MTP深挖专题（新增未提交，MTP_ACCEPTANCE_DEEP_DIVE.md第11节）：30b的mvm_f16xi4生成图输出留HBM、ACT/EW直接读(设备内连续链)；本工程q36_graph_io每图q36_receive_feature读回host。
 tools/test_fp16_roundtrip.py实测全部65536个FP16位模式经q36_float/q36_half往返，63488个有限值0 mismatch -> 读回CPU内存本身位级无损；host中间算术(FP32精确)比30b设备近似ACT/EW更精确；全CPU数值路径(更多host往返)接受率反而64.7%最高。
 结论：数据流差异解释"为什么慢"(小DMA约9.4s/50% DMA时间)，不解释接受率低；30b方式不能解决MTP接受率，是提速路线(需改Compiler图stride/静态地址计划)。未commit/push。
+
+第二十二次（新增未提交）：30b式常驻专家链，默认开启（--no-moe-resident-chain回退）。
+Compiler python3 script/only_hbm/qwen36_moe_resident.py 生成output_moe_resident/(q36_moe_resident.h内7个连续CSR step: gate/up MVM→SiLU ACT→MUL→scale EW→down MVM)，export到Demo/generated_moe_resident/。
+Demo runtime/moe_resident_io.inc一次native入口：上传输入→count次model_run(中间结果留HBM MOE_RES_SCRATCH)→一次读回结果；runtime/moe_resident.py用精确2次幂BN gain/scale平面把host二进制缩放搬进设备，ACT用optimal表保证输出一致；FPGALinear.expert_batch仅decode(count<=9,common_input)切新链，prefill保持原路径。
+同板A/B：单层rel L2 0.6~1.2%、启动36→72；介绍prompt decode 1.928→2.041 TPS、prefill1.697→1.729、dma_calls660024→631833、dma_s18.659→17.912，IDs/text逐位一致；第二prompt与MTP开启也一致。全套回归/tmp/vkn_wave22/SUMMARY.json PASS。
+验收：2.019基线命令直接跑(默认新链)；对照加--no-moe-resident-chain；A/B python3 -I tools/compare_moe_resident.py --output evidence/my_resident_ab。
+限制：仅decode专家链，其它host边界未动；SCALE_EXP=8固定；manifest仍RESEARCH_ONLY；部署需带generated_moe_resident/。详情WAVE22_RESIDENT_CHAIN.md；未commit/push。
