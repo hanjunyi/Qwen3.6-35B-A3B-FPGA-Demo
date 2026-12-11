@@ -37,7 +37,8 @@ def verify_fa_manifest():
 
 class DeviceFullAttention:
     def __init__(self, provider, layer, q_norm, k_norm, max_tokens=2048,
-                 ln_cpu_layers=-1, ln_device=None, npu_offload=False, offload=None):
+                 ln_cpu_layers=-1, ln_device=None, npu_offload=False, offload=None,
+                 fa_resident=None):
         self.provider, self.layer = provider, layer
         self.board = provider.board
         verify_fa_manifest()
@@ -48,6 +49,10 @@ class DeviceFullAttention:
         self.ln_device = ln_device
         self.npu_offload = bool(npu_offload)
         self.offload = offload
+        self.fa_resident = fa_resident
+        if fa_resident is not None:
+            from runtime.fa_resident import FAResident, verify_fa_gate_manifest
+            verify_fa_gate_manifest()
         if self.npu_offload and self.offload is None:
             from runtime.fa_offload import FAOffload, verify_fa_offload_manifest
             verify_fa_offload_manifest()
@@ -87,6 +92,12 @@ class DeviceFullAttention:
         k1 = np.ascontiguousarray(kk[:, 128:]).ravel()
         v0 = np.ascontiguousarray(vv[:, :128]).ravel()
         v1 = np.ascontiguousarray(vv[:, 128:]).ravel()
+        if self.fa_resident is not None:
+            attention = self.fa_resident.apply(self.layer, self.position,
+                q0, q1, k0, k1, v0, v1, gate,
+                self.provider._weight(f'block{self.layer:02d}.self_attn.o_proj', 4096, 2048))
+            self.position += 1
+            return attention
         out0 = np.empty(2048, dtype=np.float32)
         out1 = np.empty(2048, dtype=np.float32)
         self.board._record_native(lambda: self.board.lib.q36_fa_io(

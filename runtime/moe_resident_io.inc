@@ -11,7 +11,7 @@ static constexpr int MOE_RES_PARAMS=11; // 8 constants + 3 device scratch rows
 extern "C" int q36_moe_resident_io(HANDLE h,void* opaque,int count,int common_input,
     const float* inputs,const uint64_t* params,float* results) {
     try {
-        if(!h||!opaque||count<1||count>9||!inputs||!params||!results||
+        if(!h||!opaque||count<1||count>128||!inputs||!params||!results||
            (common_input!=0&&common_input!=1))
             throw std::runtime_error("Invalid resident MoE chain input");
         auto& io=*static_cast<Q36NativeIO*>(opaque);

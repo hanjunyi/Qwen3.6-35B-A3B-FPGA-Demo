@@ -1,0 +1,117 @@
+{
+  "created_by": "hanjunyi",
+  "schema": "q36-fa-gate-v1",
+  "pipeline": "adr -> infer_type -> backend.build -> get_source",
+  "status": "RESEARCH_ONLY",
+  "production_promoted": false,
+  "graph": {
+    "name": "q36_fa_gate",
+    "header": "q36_fa_gate.h",
+    "sha256": "be18b58250dbc67011ee8313b692f10b1c4d5dd129a2e263a13fee6caeefce94",
+    "inputs": [
+      {
+        "name": "ctx",
+        "symbol": "hbm0",
+        "offset": 0,
+        "shape": [
+          1,
+          1,
+          4096
+        ],
+        "address": 0,
+        "bytes_per_port": 256
+      },
+      {
+        "name": "gate",
+        "symbol": "hbm1",
+        "offset": 0,
+        "shape": [
+          1,
+          1,
+          4096
+        ],
+        "address": 256,
+        "bytes_per_port": 256
+      }
+    ],
+    "outputs": [
+      {
+        "name": "out",
+        "symbol": "runtime0",
+        "offset": 0,
+        "shape": [
+          1,
+          1,
+          4096
+        ],
+        "address": 234881024,
+        "bytes_per_port": 256
+      }
+    ],
+    "parameters": [
+      {
+        "name": "sigmoid_lut",
+        "symbol": "hbm2",
+        "offset": 0,
+        "shape": [
+          1536
+        ],
+        "address": 512,
+        "bytes_per_port": 128
+      },
+      {
+        "name": "scale",
+        "symbol": "hbm3",
+        "offset": 0,
+        "shape": [
+          1,
+          1,
+          4096
+        ],
+        "address": 640,
+        "bytes_per_port": 256
+      }
+    ],
+    "storage": {
+      "hbm0": {
+        "address": 0,
+        "bytes_per_port": 256
+      },
+      "hbm1": {
+        "address": 256,
+        "bytes_per_port": 256
+      },
+      "hbm2": {
+        "address": 512,
+        "bytes_per_port": 128
+      },
+      "hbm3": {
+        "address": 640,
+        "bytes_per_port": 256
+      },
+      "runtime0": {
+        "address": 234881024,
+        "bytes_per_port": 256
+      },
+      "runtime1": {
+        "address": 234881280,
+        "bytes_per_port": 256
+      }
+    }
+  },
+  "steps": 3,
+  "operator_chain": [
+    "activate(sigmoid)",
+    "elementwise mul(ctx, act)",
+    "elementwise mul(binary scale)"
+  ],
+  "parameter_layout": [
+    "sigmoid_lut",
+    "scale"
+  ],
+  "limitations": [
+    "ctx must be two consecutive 2048-channel FA outputs (compact runtime3/4 binding)",
+    "sigmoid ACT uses the optimal 16-segment table for greedy output identity",
+    "all storage addresses supplied by the Demo bridge"
+  ]
+}

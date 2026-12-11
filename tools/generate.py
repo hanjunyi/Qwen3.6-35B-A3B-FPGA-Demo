@@ -22,6 +22,10 @@ def main():
     p.add_argument('--backend',choices=['cpu','fpga'],default='fpga')
     p.add_argument('--ln-cpu-layers',type=int,default=None,
                    help='QWEN3_LN_CPU_LAYERS: -1 (default/env) = all LN on NPU; N>=0 keeps decoder layers 0..N LN on CPU')
+    p.add_argument('--fa-resident',action=argparse.BooleanOptionalAction,default=False,
+                   help='30b-style resident full-attention chain: generated FA core + gate/scale + o_proj in one native entry (experimental)')
+    p.add_argument('--moe-resident-prefill',action=argparse.BooleanOptionalAction,default=False,
+                   help='Diagnostic: also route prefill multi-token expert batches through the resident chain (default off: measured slower due to 7 starts/item)')
     p.add_argument('--moe-resident-chain',action=argparse.BooleanOptionalAction,default=True,
                    help='30b-style fused expert chain: generated 7-step header owns gate/up MVM, ACT, MUL, scale EW, down MVM; intermediates stay in HBM (default on; --no-moe-resident-chain restores the exact host-activation batch path)')
     p.add_argument('--moe-npu-act',action=argparse.BooleanOptionalAction,default=False,
@@ -217,7 +221,7 @@ def main():
                 if plan.get('schema')!='q36-expert-pool-v1':raise ValueError('Unsupported expert pool plan')
                 pool=[int(x) for x in plan['slots']]
                 if len(pool)!=40:raise ValueError('Expert pool plan must cover 40 layers')
-            provider=FPGALinear(assets,board,args.expert_slots,args.cache_policy,args.cache_horizon,c1_fused=args.gdn_backend=='c1-fused',mtp_assets=mtp_assets,npu_act=args.moe_npu_act,pool=pool,resident_chain=args.moe_resident_chain)
+            provider=FPGALinear(assets,board,args.expert_slots,args.cache_policy,args.cache_horizon,c1_fused=args.gdn_backend=='c1-fused',mtp_assets=mtp_assets,npu_act=args.moe_npu_act,pool=pool,resident_chain=args.moe_resident_chain,resident_prefill=args.moe_resident_prefill)
             if not 0<=args.expert_cache_verify_limit<=1000:raise ValueError('--expert-cache-verify-limit must be0..1000')
             provider.cache.verify_limit=args.expert_cache_verify_limit
             report['optimization']={'native_io':not args.python_io,'debug_clear':args.debug_clear,
@@ -229,9 +233,11 @@ def main():
                                     'control_device':board.control_device,
                                     'attention_backend':args.attention_backend,
                                     'fa_npu_offload':args.fa_npu_offload,
+                                    'fa_resident':args.fa_resident,
                                     'moe_npu_merge':args.moe_npu_merge,
                                     'moe_npu_act':args.moe_npu_act,
                                     'moe_resident_chain':args.moe_resident_chain,
+                                    'moe_resident_prefill':args.moe_resident_prefill,
                                     'ln_cpu_layers':ln_cpu_layers,
                                     'gdn_backend':args.gdn_backend,
                                     'gdn_kn_witness':args.gdn_kn_witness,
@@ -243,7 +249,7 @@ def main():
             print(f'HBM CACHE: {args.expert_slots}/{provider.max_slots} slots/layer, policy={args.cache_policy}, shared experts resident',flush=True)
             report['hbm_layout']=provider.layout
         else:provider=CPULinear(assets)
-        model=Decoder(assets,provider,fused_experts=args.fused_experts,gdn_backend=args.gdn_backend,moe_backend=args.moe_backend,moe_prefill_groups=args.moe_prefill_groups,attention_backend=args.attention_backend,ln_cpu_layers=ln_cpu_layers,fa_offload=args.fa_npu_offload,moe_merge=args.moe_npu_merge)
+        model=Decoder(assets,provider,fused_experts=args.fused_experts,gdn_backend=args.gdn_backend,moe_backend=args.moe_backend,moe_prefill_groups=args.moe_prefill_groups,attention_backend=args.attention_backend,ln_cpu_layers=ln_cpu_layers,fa_offload=args.fa_npu_offload,moe_merge=args.moe_npu_merge,fa_resident=args.fa_resident)
         if args.gdn_backend in ('c-full','c-hybrid','c-full-stage','c-hybrid-stage','c-k-narrow','c-k-multihead'):
             report['gdn_state_layout']={'base':0x0f000000,'layer_stride':0x42000,'layers':40,
                                         'heads':32,'banks':2,'dtype':'FP16','state_scale':1024.,

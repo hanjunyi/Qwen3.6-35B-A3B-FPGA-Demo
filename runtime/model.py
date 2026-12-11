@@ -15,13 +15,18 @@ ROOT=Path(__file__).resolve().parents[1]
 
 
 class Decoder:
-    def __init__(self,assets,linear,layers=None,max_tokens=2048,fused_experts=False,gdn_backend='numpy',moe_backend='serial',moe_prefill_groups=False,attention_backend='cpu',ln_cpu_layers=None,fa_offload=False,moe_merge=False):
+    def __init__(self,assets,linear,layers=None,max_tokens=2048,fused_experts=False,gdn_backend='numpy',moe_backend='serial',moe_prefill_groups=False,attention_backend='cpu',ln_cpu_layers=None,fa_offload=False,moe_merge=False,fa_resident=False):
         self.assets,self.linear=assets,linear;self.fused_experts=fused_experts
         if attention_backend not in ('cpu','device'):raise ValueError('Unsupported attention backend')
         if attention_backend=='device' and (not hasattr(linear,'board') or not hasattr(linear,'_weight')):
             raise ValueError('NPU attention requires native FPGA provider')
         self.attention_backend=attention_backend
         self.fa_offload=bool(fa_offload)
+        self.fa_resident_chain=None
+        if fa_resident:
+            from runtime.fa_resident import FAResident,verify_fa_gate_manifest
+            verify_fa_gate_manifest()
+            self.fa_resident_chain=FAResident(linear.board)
         self.moe_merge=bool(moe_merge)
         self.merge=None
         if self.moe_merge:
@@ -80,7 +85,7 @@ class Decoder:
                     self.mixers[layer]=DeviceFullAttention(linear,layer,
                         assets.norm(p+'.q_norm',256),assets.norm(p+'.k_norm',256),max_tokens,
                         ln_cpu_layers=self.ln_cpu_layers,npu_offload=self.fa_offload,
-                        offload=self.offload)
+                        offload=self.offload,fa_resident=self.fa_resident_chain)
                 else:
                     self.mixers[layer]=assets.attention(layer,max_tokens)
             elif gdn_backend=='numpy':self.mixers[layer]=assets.gdn(layer)
@@ -168,7 +173,8 @@ class Decoder:
                 [(p+'.self_attn.q_proj',2048,8192),(p+'.self_attn.k_proj',2048,512),(p+'.self_attn.v_proj',2048,512)])
             tick=time.perf_counter();context=self.mixers[layer].step(q,k,v)
             self.stats['cpu_math_s']+=time.perf_counter()-tick
-            attention=self.linear(p+'.self_attn.o_proj',context,4096,2048)
+            attention=(context if self.fa_resident_chain is not None else
+                       self.linear(p+'.self_attn.o_proj',context,4096,2048))
         hidden=(hidden+attention).astype(np.float16).astype(np.float32)
         normalized=self._ln(hidden,p+'.post_attention_layernorm',layer)
         moe_started=time.perf_counter()
@@ -234,7 +240,8 @@ class Decoder:
                         [(p+'.self_attn.q_proj',2048,8192),(p+'.self_attn.k_proj',2048,512),(p+'.self_attn.v_proj',2048,512)])
                     tick=time.perf_counter();context=self.mixers[layer].step(q,k,v)
                     self.stats['cpu_math_s']+=time.perf_counter()-tick
-                    attention.append(self.linear(p+'.self_attn.o_proj',context,4096,2048))
+                    attention.append(context if self.fa_resident_chain is not None else
+                                     self.linear(p+'.self_attn.o_proj',context,4096,2048))
             residual=(hidden+np.stack(attention)).astype(np.float16).astype(np.float32)
             normalized=self._ln(residual,p+'.post_attention_layernorm',layer)
             moe_started=time.perf_counter()

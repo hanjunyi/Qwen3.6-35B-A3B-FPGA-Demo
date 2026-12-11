@@ -41,8 +41,9 @@ def verify_moe_resident_manifest():
 
 
 class MoeResident:
-    def __init__(self, provider):
+    def __init__(self, provider, prefill_enabled=False):
         verify_moe_resident_manifest()
+        self.prefill_enabled = prefill_enabled
         self.provider = provider
         self.board = provider.board
         lib = self.board.lib
@@ -57,19 +58,23 @@ class MoeResident:
 
     def apply(self, inputs, prefixes, common_input=False):
         count = len(prefixes)
-        if count > 9 or not common_input:
-            return None  # prefill / large batches: keep the exact batch path
-        x = np.asarray(inputs, dtype=np.float16).astype(np.float32).reshape(2048)
-        data, factor = self.provider._scaled(x)
+        if count > 128 or (not common_input and not self.prefill_enabled):
+            return None  # prefill extension is an opt-in diagnostic; see HOST_HBM_BOUNDARY_AUDIT.md
+        x = np.asarray(inputs, dtype=np.float16).astype(np.float32)
+        rows = 1 if common_input else count
+        x = x.reshape(rows, 2048)
+        scaled = [self.provider._scaled(np.ascontiguousarray(row)) for row in x]
+        data = np.stack([d for d, f in scaled])
+        factors = [f for d, f in scaled]
         planes = np.zeros((32, count * PLANE_BYTES), dtype=np.uint8)
         params = []
-        inv_in = 1.0 / factor
         scale = float(2 ** SCALE_EXP)
         inv_scale = 1.0 / scale
+        half = np.float16(scale).view(np.uint16).item()
         for item, prefix in enumerate(prefixes):
             off = item * PLANE_BYTES
+            inv_in = 1.0 / factors[item if not common_input else 0]
             planes[:, off:off + 64] = identity_bn(512, inv_in).view(np.uint8).reshape(32, 64)
-            half = np.float16(scale).view(np.uint16).item()
             planes[:, off + 64:off + 96] = np.full((32, 16), half, dtype=np.uint16).view(np.uint8)
             planes[:, off + 96:off + 352] = identity_bn(2048, inv_scale).view(np.uint8).reshape(32, 256)
             params.extend([
@@ -83,11 +88,11 @@ class MoeResident:
                 MOE_RES_PLANES + off + 96,
             ])
         self.board.upload(planes, MOE_RES_PLANES)
-        flat = np.ascontiguousarray(data.reshape(2048), dtype=np.float32)
+        flat = np.ascontiguousarray(data.reshape(rows * 2048), dtype=np.float32)
         result = np.empty(count * 2048, dtype=np.float32)
         addresses = (C.c_uint64 * len(params))(*params)
         self.board._record_native(lambda: self.board.lib.q36_moe_resident_io(
-            self.board.handle, self.board.io_handle, count, 1,
+            self.board.handle, self.board.io_handle, count, 1 if common_input else 0,
             flat.ctypes.data_as(PTR), addresses, result.ctypes.data_as(PTR)))
         if not np.isfinite(result).all():
             self.board.poisoned = True

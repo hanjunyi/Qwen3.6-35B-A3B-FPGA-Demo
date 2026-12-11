@@ -36,11 +36,11 @@ class Wave22Tests(unittest.TestCase):
         src = (ROOT / 'runtime/moe_resident.py').read_text()
         for text in ("table('silu', 'optimal')", 'identity_bn(512, inv_in)',
                      'identity_bn(2048, inv_scale)', 'SCALE_EXP = 8',
-                     'if count > 9 or not common_input'):
+                     'count > 128 or (not common_input and not self.prefill_enabled)'):
             self.assertIn(text, src)
         linear = (ROOT / 'runtime/linear.py').read_text()
         self.assertIn("if hasattr(self,'moe_chain'):", linear)
-        self.assertIn('self.moe_chain=MoeResident(self)', linear)
+        self.assertIn('self.moe_chain=MoeResident(self,prefill_enabled=resident_prefill)', linear)
         self.assertNotIn('self.resident=MoeResident', linear)
 
     def test_cli_default_and_fallback(self):
@@ -59,6 +59,16 @@ class Wave22Tests(unittest.TestCase):
         self.assertTrue(all(c['relative_l2'] < .02 for c in r['micro']))
         self.assertLess(r['dialog']['resident']['dma_calls'], r['dialog']['batch']['dma_calls'])
 
+    def test_prefill_extension_is_opt_in_and_audited(self):
+        cli = (ROOT / 'tools/generate.py').read_text()
+        self.assertIn("'--moe-resident-prefill',action=argparse.BooleanOptionalAction,default=False", cli)
+        self.assertIn('resident_prefill=args.moe_resident_prefill', cli)
+        driver = (ROOT / 'runtime/moe_resident.py').read_text()
+        self.assertIn('prefill_enabled=False', driver)
+        self.assertIn('not common_input and not self.prefill_enabled', driver)
+        bridge = (ROOT / 'runtime/moe_resident_io.inc').read_text()
+        self.assertIn('count>128', bridge)
+        self.assertTrue((ROOT / 'HOST_HBM_BOUNDARY_AUDIT.md').exists())
 
 if __name__ == '__main__':
     unittest.main()
