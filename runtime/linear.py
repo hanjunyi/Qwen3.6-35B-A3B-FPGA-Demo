@@ -53,6 +53,22 @@ class FPGALinear:
         expert_bytes=sum(assets.manifest['weights']['block00.mlp.experts.0.'+p]['bytes_per_port']
                          for p in ['gate_proj','up_proj','down_proj'])
         expert_stride=(expert_bytes+4095)//4096*4096
+        # Routed-expert cache capacity is computed from the current HBM layout,
+        # never hard-coded. Layout (all values are per-port local bytes):
+        #   0x00100000 .. cache_base : resident weights (non-routed projections,
+        #                              router, shared experts, full LM head,
+        #                              optional c1_expanded out weights)
+        #   cache_base .. staging    : 40 layers * slots_per_layer * expert_stride
+        #   staging    .. +8*stride : 8 global bypass/staging expert slots
+        #   mtp_start  .. mtp_end   : MTP resident/cache reservation (if enabled)
+        #   0x0d000000 ..           : reserved BN/ACT tables and C-state
+        # Formula:
+        #   max_slots = (0x0d000000 - cache_base - 8*expert_stride - mtp_bytes)
+        #               // (40 * expert_stride)
+        # where expert_stride = align4096(sum(gate_proj, up_proj, down_proj
+        # bytes_per_port of block00.mlp.experts.0)). Thus enabling MTP (mtp_bytes
+        # from mtp_reservation) or c1-fused (larger cache_base) lowers the cap;
+        # --no-mtp with this asset set yields 86, MTP on yields 85.
         mtp_bytes=0
         if mtp_assets is not None:
             from runtime.mtp_assets import mtp_reservation

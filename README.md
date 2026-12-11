@@ -118,6 +118,14 @@ OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/compare_gdn_dialogs.py
 
 `QWEN3_LN_CPU_LAYERS` 默认 -1：负数表示全部 LN 走 NPU；`N>=0` 表示 decoder 层 0..N 的 LN0/LNQ/LNK/LN1 留 CPU，其余走 NPU；也可用 `--ln-cpu-layers`。Compiler 生成三张 NPU LN 图并 export 到 `generated_ln/`，Demo 的 `runtime/ln.py` + `runtime/ln_io.inc` 负责权重打包与按层选择；主机契约/回归 PASS。板级效果待板卡恢复后验证；详见 **FULL_ATTENTION_NPU_ALIGNMENT.md**。
 
+## MTP 完整技术分析文档（新增未提交）
+
+`MTP_ACCEPTANCE_DEEP_DIVE.md`：从硬件名词入门到两边 MVM 算子源码原文（Quant 脚本、Demo 桥接层、工程6 RTL）、全部实测数据、误差累积机制、解决方案与可行性评级。适合详细研究；本轮未改生产代码。
+
+## MTP 接受率诊断（新增未提交）
+
+大样本 231 drafts：39.8%、逐位 52.6%/27.0%、平均 1.797，对照量化服务器 72.6%/82.8%/62.4%/2.45。隔离实验证明 MTP 层算术与 attention backend 都不是主因；根因是真实 INT4 主模型 hidden 偏离 MTP 伪量化校准分布，需在量化服务器侧重新校准。本工程补了逐位统计、大样本工具、自适应草稿步数诊断开关与 `DeviceFullAttention` checkpoint 修复（`--mtp-verify batch` 不再崩），均未推广为默认。详见 **WAVE21_MTP_ACCEPTANCE.md**。
+
 ## 缓存策略 A/B 与 per-layer 槽池（新增未提交）
 
 `tools/compare_cache_policy.py` 六臂同板对照显示策略/horizon 不改 miss（3445~3449）、IDs/text 全一致；`--expert-cache-pool`（默认关闭）按层热点重分配槽位，同板 PASS 但 miss 几乎不变，保留为 RESEARCH_ONLY 可选能力。详见 **WAVE20_CACHE_POOL.md**。

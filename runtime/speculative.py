@@ -13,15 +13,23 @@ EOS={248044,248046}
 
 
 class SpeculativeDecoder:
-    def __init__(self,target,drafter,prompt_ids,prompt_hidden,steps=2,verify='serial'):
+    def __init__(self,target,drafter,prompt_ids,prompt_hidden,steps=2,verify='serial',adaptive=True):
         if not 1<=steps<=8 or verify not in ('serial','batch'):raise ValueError('Invalid MTP steps/verification')
         self.target=target;self.drafter=drafter;self.steps=steps;self.verify=verify
+        # Shrink the draft window after a rejection (the second draft rank has
+        # much lower acceptance), then grow it back after fully accepted rounds.
+        # This never changes verified greedy decisions, only how much speculative
+        # work is issued before verification.
+        self.adaptive=adaptive;self.window=steps
         self.failed=False
         rows=np.asarray(prompt_hidden,dtype=np.float32).reshape(len(prompt_ids),2048)
         self.hidden=rows[-1].copy();self.pending=None
         self.stats={'draft_tokens':0,'accepted_tokens':0,'rejected_rounds':0,'rounds':0,
                     'draft_s':0.,'verify_s':0.,'rollback_s':0.,'sync_s':0.,'checkpoint_s':0.,
-                    'verification_rows':0,'bonus_tokens':0}
+                    'verification_rows':0,'bonus_tokens':0,
+                    # Per-rank draft/accept counters for comparison with the
+                    # quantization server's per-position acceptance report.
+                    'drafts_by_rank':[0]*8,'accepted_by_rank':[0]*8}
         # Pair targethidden(position i) with token i+1; lastprompt input waits
         # for the target's firstgeneratedtoken. Never consume an invented token.
         t=time.perf_counter()
@@ -44,7 +52,7 @@ class SpeculativeDecoder:
         if self.pending is None or self.pending in EOS or remaining<1:return []
         # Leave room for the target correction/bonus token; never execute one
         # speculative input beyond the caller's2048context capacity.
-        count=min(self.steps,max(0,remaining-1))
+        count=min(self.window if self.adaptive else self.steps,max(0,remaining-1))
         start_position=self.target.position
         dpos=self.drafter.snapshot();t=time.perf_counter()
         drafts=[];h=self.target.normalized_hidden(self.hidden);token=self.pending
@@ -53,6 +61,7 @@ class SpeculativeDecoder:
             token=int(self.drafter.token(h));drafts.append(token)
             if token in EOS:break
         self.stats['draft_s']+=time.perf_counter()-t;self.stats['draft_tokens']+=len(drafts)
+        for rank in range(len(drafts)):self.stats['drafts_by_rank'][rank]+=1
         snap=None
         if self.verify=='batch':
             t=time.perf_counter();snap=checkpoint(self.target);self.stats['checkpoint_s']+=time.perf_counter()-t
@@ -79,9 +88,9 @@ class SpeculativeDecoder:
         self.stats['verify_s']+=time.perf_counter()-t
         self.stats['verification_rows']+=len(rows)
         accepted=0
-        for draft,verified in zip(drafts,ids):
+        for rank,(draft,verified) in enumerate(zip(drafts,ids)):
             if draft!=verified:break
-            accepted+=1
+            accepted+=1;self.stats['accepted_by_rank'][rank]+=1
             if draft in EOS:break
         emitted=drafts[:accepted]
         terminal=bool(emitted and emitted[-1] in EOS)
@@ -112,11 +121,22 @@ class SpeculativeDecoder:
         self.stats['accepted_tokens']+=accepted_emitted
         self.stats['bonus_tokens']+=int(accepted==len(drafts) and not terminal and len(emitted)>accepted)
         self.stats['rejected_rounds']+=int(accepted<len(drafts))
+        if self.adaptive:
+            self.window=(min(self.steps,self.window+1) if drafts and accepted==len(drafts)
+                         else max(1,min(self.steps,accepted)))
         self.stats['rounds']+=1
         return emitted
 
     def report(self):
         result=dict(self.stats)
         result['acceptance_rate']=result['accepted_tokens']/result['draft_tokens'] if result['draft_tokens'] else None
+        result['per_rank_acceptance']=[(a/d if d else None)
+            for a,d in zip(result['accepted_by_rank'],result['drafts_by_rank'])]
+        # Same convention as the quantization server: one bonus/correction token
+        # per round on top of steps*acceptance_rate accepted drafts.
+        rate=result['acceptance_rate'] or 0.
+        result['mean_acceptance_length']=1+self.steps*rate
         result['verification']=self.verify
+        result['adaptive_steps']=self.adaptive
+        result['final_window']=self.window
         return result

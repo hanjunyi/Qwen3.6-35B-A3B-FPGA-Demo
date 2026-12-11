@@ -54,6 +54,10 @@ def main():
     p.add_argument('--mtp',action=argparse.BooleanOptionalAction,default=True,
                    help='Enable verified MTP drafts (default on); --no-mtp keeps ordinary greedy')
     p.add_argument('--mtp-steps',type=int,default=2,help='Draft tokens per round,1..8 (default2)')
+    p.add_argument('--mtp-cpu-chain',action=argparse.BooleanOptionalAction,default=False,
+                   help='Diagnostic: CPU FP32 dequantized GEMM for the whole main+MTP numeric path (server-like); requires --backend cpu and --mtp')
+    p.add_argument('--mtp-adaptive-steps',action=argparse.BooleanOptionalAction,default=False,
+                   help='Diagnostic: shrink/grow the MTP draft window after rejections/accepts (default off: fixed --mtp-steps)')
     p.add_argument('--mtp-verify',choices=['serial','batch'],default='serial',
                    help='serial preserves main greedy decisions; batch multirow LMhead is experimental')
     p.add_argument('--gdn-kn-witness',action='store_true',help='Enable warm K-padding readback audit for c-k-narrow')
@@ -106,8 +110,14 @@ def main():
         raise ValueError('MTP with approximate fused/device MoE is not validated; use serial/batch MoE or --no-mtp')
     if args.mtp and args.full_logits:
         raise ValueError('MTP full-logits diagnostic not supported; use --no-mtp for full logits')
-    if args.mtp and (args.backend!='fpga' or args.python_io):
-        raise ValueError('MTP currently requires FPGA native I/O; use --no-mtp for CPU/Python-I/O')
+    if args.mtp and not args.mtp_cpu_chain and (args.backend!='fpga' or args.python_io):
+        raise ValueError('MTP requires FPGA native I/O; use --no-mtp for CPU/Python-I/O or --mtp-cpu-chain for the CPU numeric path')
+    if args.mtp_cpu_chain:
+        if not args.mtp or args.backend!='cpu' or args.python_io:
+            raise ValueError('--mtp-cpu-chain requires --backend cpu with MTP enabled')
+        if args.attention_backend!='cpu' or args.moe_backend!='serial' or args.gdn_backend!='numpy':
+            raise ValueError('--mtp-cpu-chain requires --attention-backend cpu, --moe-backend serial and --gdn-backend numpy')
+        print('DIAGNOSTIC MTP CPU CHAIN: CPU FP32 dequantized GEMM for main+MTP (no FPGA); speed is not comparable with the NPU path',flush=True)
     if args.mtp and args.gdn_backend not in ('numpy','cpp','c-full-stage'):
         raise ValueError('MTP GDN combination not validated; select numpy/cpp/c-full-stage or use --no-mtp')
     if args.moe_backend in ('batch','device') and (args.backend!='fpga' or args.python_io or args.fused_experts):
@@ -122,7 +132,11 @@ def main():
     if not 1<=args.max_new_tokens<=256 or not 1<=args.prefill_chunk<=128:raise ValueError('Invalid token/chunk limit')
     output=Path(args.output)
     if output.exists():raise FileExistsError(output)
-    output.mkdir(parents=True);bind_cpu()
+    output.mkdir(parents=True)
+    # The CPU numeric-path diagnostic benefits from multiple BLAS threads;
+    # NPU paths keep the single-core affinity that avoids scheduler noise.
+    if not args.mtp_cpu_chain:bind_cpu()
+    else:print('MTP CPU CHAIN: affinity inherited (set OPENBLAS_NUM_THREADS>1 for FP32 GEMM)',flush=True)
     if args.moe_backend=='device':
         print('EXPERIMENTAL MoE DEVICE: FP16 route BN and rank-ordered FP16 device sum; '
               'not exact batch arithmetic, prefill uses token-serial device semantics. No speed/accuracy promotion.',flush=True)
@@ -178,7 +192,8 @@ def main():
             'grouped_prefill':not args.serial_prefill and args.moe_backend!='device',
             'moe_prefill_groups':args.moe_prefill_groups,'moe_experimental':args.moe_backend=='device'}
     board=None;provider=None;draft_model=None;request=time.perf_counter()
-    report['mtp']={'enabled':args.mtp,'draft_steps':args.mtp_steps,'verification':args.mtp_verify}
+    report['mtp']={'enabled':args.mtp,'draft_steps':args.mtp_steps,'verification':args.mtp_verify,
+                   'cpu_chain':args.mtp_cpu_chain}
     try:
         setup=time.perf_counter()
         if args.backend=='fpga':
@@ -240,9 +255,13 @@ def main():
                 'csr_burst_expanded':args.gdn_kn_expand_burst,
                 'multihead_prediction_query':args.gdn_backend=='c-k-multihead'}
         if args.mtp:
-            from runtime.mtp_assets import MTPFPGALinear
             from runtime.mtp import MTPPredictor
-            draft_model=MTPPredictor(mtp_assets,MTPFPGALinear(mtp_assets,provider))
+            if args.mtp_cpu_chain:
+                from runtime.mtp_cpu import CPUMTPHead
+                draft_model=MTPPredictor(mtp_assets,CPUMTPHead(mtp_assets,model))
+            else:
+                from runtime.mtp_assets import MTPFPGALinear
+                draft_model=MTPPredictor(mtp_assets,MTPFPGALinear(mtp_assets,provider))
         report['setup_s']=time.perf_counter()-setup
         print(f'SETUP: {report["setup_s"]:.3f} s (resident/shared/MTP weights and cache preparation)',flush=True)
         prefill=time.perf_counter();done=0;prompt_rows=[]
@@ -266,7 +285,7 @@ def main():
         if args.mtp:
             from runtime.speculative import SpeculativeDecoder
             t=time.perf_counter()
-            speculation=SpeculativeDecoder(model,draft_model,ids,np.stack(prompt_rows),args.mtp_steps,args.mtp_verify)
+            speculation=SpeculativeDecoder(model,draft_model,ids,np.stack(prompt_rows),args.mtp_steps,args.mtp_verify,args.mtp_adaptive_steps)
             report['mtp_prefill_sync_s']=time.perf_counter()-t
             tick=time.perf_counter();token=speculation.first()
             report['first_token_head_s']=time.perf_counter()-tick;report['ttft_s']=time.perf_counter()-request
@@ -289,15 +308,26 @@ def main():
             report['decode_tokens']=feedback_tokens;report['decode_s']=sum(decode_times)
             report['decode_tokens_per_s']=feedback_tokens/sum(decode_times) if decode_times else None
             report['status']='COMPLETED';report['model_stats']=model.stats;report['linear_stats']=provider.stats
-            report['board_stats']=board.stats;report['mtp_model_stats']=draft_model.stats
-            report['expert_cache_stats']=provider.cache.stats;report['expert_store_stats']=provider.cache.store.stats
-            report['mtp_expert_cache_stats']=draft_model.linear.cache.stats
+            report['mtp_model_stats']=draft_model.stats
             report['mtp_linear_stats']=draft_model.linear.stats
-            (output/'expert_cache.json').write_text(json.dumps({'created_by':'hanjunyi','events':provider.cache.events},indent=2)+'\n')
+            if board:
+                report['board_stats']=board.stats
+                report['expert_cache_stats']=provider.cache.stats;report['expert_store_stats']=provider.cache.store.stats
+                report['mtp_expert_cache_stats']=draft_model.linear.cache.stats
+                (output/'expert_cache.json').write_text(json.dumps({'created_by':'hanjunyi','events':provider.cache.events},indent=2)+'\n')
             summary=format_phase('DECODE TOTAL',feedback_tokens,sum(decode_times))
             print(summary,flush=True)
+            m=report['mtp'];rate=m.get('acceptance_rate')
+            acceptance=''
+            if rate is not None:
+                per='/'.join(f'{x*100:.1f}%' for x in m.get('per_rank_acceptance',[]) if x is not None)
+                acceptance=(f'MTP ACCEPTANCE: {rate*100:.3f}% '
+                            f'({m["accepted_tokens"]}/{m["draft_tokens"]} drafts), '
+                            f'mean acceptance length {m.get("mean_acceptance_length",0):.3f}, '
+                            f'per-rank {per or "-"}\n')
+                print(acceptance.rstrip(),flush=True)
             (output/'PERFORMANCE.txt').write_text('Created by hanjunyi\n'+format_phase('PREFILL TOTAL',len(ids),report['prefill_s'])+'\n'+summary+'\n'+
-                f'SETUP: {report["setup_s"]:.3f}s\nMTP PREFILL SYNC: {report["mtp_prefill_sync_s"]:.3f}s\nTTFT: {report["ttft_s"]:.3f}s\n')
+                acceptance+f'SETUP: {report["setup_s"]:.3f}s\nMTP PREFILL SYNC: {report["mtp_prefill_sync_s"]:.3f}s\nTTFT: {report["ttft_s"]:.3f}s\n')
             (output/'OUTPUT.txt').write_text('Created by hanjunyi\n'+report['text']+'\n')
             return
         decode_times=[]

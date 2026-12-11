@@ -42,7 +42,9 @@ Demo当前43%：
 - `speculator.py:420-423` 的 `sample_src_positions = positions + 1` 是采样key；送入MTP模型的positions来自 `input_buffers.positions`（`:311-314`），不是该值。Python验证是temperature0，不改变greedy argmax。
 - `Qwen3_5MoeMTP` 为 `Qwen3_5MTP` 子类（`qwen3_5_mtp.py:309`），仍未发现额外反馈hidden tuple；`speculator.py:333-339` 的tuple分支是对其他MTP模型的通用兼容。
 
-### 3. Python伪量化浮点路径与FPGA实际INT4路径不同
+### 3. 权重同为 INT4 量化，执行数值路径不同（措辞更正）
+
+用户已明确：服务器 `quant-mtp` 的主模型和 MTP 都是 INT4 量化（GPTQ bits=4/group128/actorder）。差别不是"权重有没有量化"，而是**执行**：服务器把 GPTQ 产物反量化成浮点权重后由 FP/BF16 GEMM 执行（无硬件 INT4 MVM 的 FP16 归约误差）；FPGA Demo 用同一 INT4 值走硬件 MVM + FP16 边界。
 
 Python MTP量化脚本的GPTQ返回**反量化后的浮点权重**：
 
@@ -92,3 +94,12 @@ OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/compare_mtp_draft_nume
 ## 当前交接
 
 用户已指示优先处理工程5 `vhk158_text24_release_20261208/` 的GDN优化对齐到当前Qwen3.6-35B-A3B FPGA Demo。本文件保留为后续切回MTP优化时的起点。当前分析未提交git；新增诊断工具未运行；旧工程/Quant/本地vLLM源码均只读。
+
+
+## 第二十一次补记：决定性数值路径隔离（2026-12-10）
+
+用户纠正"72.6% 也是 INT4 量化后数据"后，核对 `Qwen3.6-35B-A3B-Quant/quantize_mtp_vllm_native.py`：`BENCH_MODES['quant-mtp']` = `mtp=True, main_quant=True, mtp_quant=True`；`gptq_quantize_rows(bits=4, groupsize=128, actorder=True, static_groups=True)` 返回 `shim.weight.data`（反量化权重）与 groups，验证时 `copy_` 回 vLLM 普通 Linear 由 FP GEMM 执行。所以"INT4 权重 + FP GEMM"与"INT4 权重 + 硬件 INT4 MVM"的差异才是可比对象。
+
+新增 `tools/compare_mtp_numeric_paths.py`：用**同一套本地 INT4 资产**，把主模型与 MTP 全部切到 CPU FP32 反量化 GEMM（服务器数值路径），同 prompt/2 草稿，`evidence/mtp_numeric_paths_v1.json` 得 17 drafts、接受率 **64.7%**、逐位 **77.8%/50.0%**、平均长度 **2.294**；对比 FPGA 路径大样本 231 drafts 的 **39.8%/52.6%/27.0%/1.797**，以及服务器 **72.6%/82.8%/62.4%/2.45**（多模态长文本、1168 drafts）。
+
+结论：MTP 资产打包（与主模型同一 `pack_weight`/act-order 已还原）、FC 顺序、norm 约定、MTP 层算术（CPU vs FPGA INT4 隔离实验同为 35.3%）均不是主因；**主模型硬件 INT4 MVM + FP16 归约的额外数值误差**（历史 CPU-vs-FPGA 四层约13% relative L2、第十一波归因 INT4/FP16状态/NPU归约）使 hidden 偏离 MTP 校准分布，压低第1位草稿接受率。这是 bitstream 数值精度限制，不能靠 Demo 侧阈值/公式修改伪造；可行修复方向是用板端 FPGA 硬件 INT4 执行路径产生的 hidden 替换量化脚本里的 FP-GEMM 校准 hidden，或 RTL 侧提升累加精度。

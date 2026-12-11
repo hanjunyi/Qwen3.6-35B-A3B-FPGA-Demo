@@ -207,3 +207,44 @@ run.json增io_breakdown，工具python3 -I tools/profile_expert_io.py --runs <ru
 A/B：python3 -I tools/compare_cache_policy.py --output evidence/my_policy_ab；python3 -I tools/compare_expert_pool.py --plan evidence/expert_pool_plan_v1.json --output evidence/my_pool_ab。
 池化同板IDs/text一致PASS但miss 3449→3447、上传字节-0.03%，无实质收益；保留RESEARCH_ONLY可选能力。全套回归/tmp/vkn_wave20/SUMMARY.json PASS。
 剩余方向见WAVE20_CACHE_POOL.md；未commit/push。
+
+第二十一次（新增未提交）：MTP接受率诊断 + 本工程可修项；linear.py补max_slots布局/公式注释。
+服务器 quant-mtp 72.6%(逐位82.8%/62.4%、平均2.45、1168 drafts) vs 本机大样本39.8%(52.6%/27.0%、1.797、231 drafts)。
+排除性实验：CPU反量化MTP与FPGA INT4 MTP接受率同为35.3% -> MTP层算术不是主因；attention device/cpu 54.5%/42.9% -> 不是切CPU可修；FC顺序/norm约定与vLLM一致。
+根因：主模型真实INT4硬件MVM(历史CPU-vs-FPGA四层约13% relative L2)使hidden偏离MTP(伪量化FP校准)分布，差距在FP-GEMM校准hidden与FPGA硬件INT4执行hidden的分布，不是Demo阈值/公式bug。
+代码：speculative.py逐位接受率/平均接受长度统计；tools/measure_mtp_acceptance.py；--mtp-adaptive-steps默认关(A/B接受率54.5→64.7%但无提速)；state_checkpoint.py支持DeviceFullAttention使--mtp-verify batch不再崩(但0.930TPS不推广)。
+验收：同2草稿命令(--expert-slots 85)；实测MTP decode1.818/prefill1.711 TPS，仍慢于--no-mtp基线。全套回归/tmp/vkn_wave21/SUMMARY.json PASS；详情WAVE21_MTP_ACCEPTANCE.md；未commit/push。
+
+MTP补充更正（新增未提交）：用户确认服务器quant-mtp也是INT4全量化(W4/W4)，差别在FP GEMM执行 vs FPGA硬件INT4 MVM。
+tools/compare_mtp_numeric_paths.py用同一套本地INT4资产全切CPU FP32反量化GEMM(服务器数值路径)实测接受率64.7%、逐位77.8%/50.0%、平均2.294，接近服务器72.6%；FPGA路径39.8%。
+结论：MTP资产/公式/MTP层算术均不是主因，主因是主模型硬件INT4+FP16归约误差(历史CPU-vs-FPGA四层约13%)；需用板端 FPGA 硬件 INT4 执行路径产生的 hidden 替换量化脚本里的 FP-GEMM 校准 hidden或RTL提升精度，Demo阈值不改。MTP_ACCEPTANCE_ANALYSIS.md/WAVE21_MTP_ACCEPTANCE.md措辞已更正；未commit/push。
+
+MTP补充（新增未提交）：tools/compare_mtp_cpu_mvm_large.py 大样本复核'把MTP的MVM改CPU'提议；
+同一FPGA INT4主模型下CPU FP32反量化MTP与FPGA INT4 MTP接受率同为61.5%、逐位76.9%/46.2%，CPU草稿慢3倍(2.533 vs 0.820s)；
+只有主模型也换CPU FP32路径才到64.7%(服务器数值路径)。不加--mtp-cpu-mvm开关，无收益；详情WAVE21_MTP_ACCEPTANCE.md；未commit/push。
+
+MTP CPU全链路数值路径测速开关（新增未提交）：--mtp-cpu-chain（默认关闭，需--backend cpu --attention-backend cpu）。
+命令：QWEN3_LN_CPU_LAYERS=30 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/generate.py --mtp-steps 2 --mtp-cpu-chain --backend cpu --attention-backend cpu --prompt '你好，请用一句话介绍自己。' --max-new-tokens 4 --output runs/my_mtp_cpu_chain
+实测 prefill0.429/decode0.059 TPS（纯CPU FP32反量化GEMM整链路，极慢，仅作数值路径归因诊断，不是提速方案）；run.json.mtp.cpu_chain=True并带逐位接受率。
+新增runtime/mtp_cpu.py、tools/compare_mtp_numeric_paths.py改用共用CPUMTPHead；契约tests/test_mtp_optimization_wave21.py；未commit/push。
+
+MTP接受率打印 + CPU-chain多线程（新增未提交）：generate.py开启MTP结束时打印MTP ACCEPTANCE(rate/accepted/drafts/平均接受长度/逐位)并写PERFORMANCE.txt；--mtp-cpu-chain跳过bind_cpu单核绑定。
+OPENBLAS_NUM_THREADS=8实测CPU-chain prefill0.516/decode0.066 TPS（1线程0.429/0.059，+20%/+12%，dequant单线程主导收益有限），仍是诊断模式不是实用路径。
+后续可行方向：用板端FPGA硬件INT4执行路径的hidden替换量化脚本的FP-GEMM校准输入Xs、产出新权重并导入assets/mtp/（唯一有实证能把接受率39.8%拉向72.6%的路，不需改Demo推理代码）；或改图stride/资产压缩（大改）。详情WAVE21_MTP_ACCEPTANCE.md；全套回归/tmp/vkn_mtp_print/SUMMARY.json PASS；未commit/push。
+
+MTP B方案措辞更正（用户指出）：quantize_mtp_vllm_native.py 校准阶段(--load-main-quant/inject_quantized_main_weights, :1645-1656)与验证quant-mtp(:954-957)都已注入INT4量化主模型权重，MTP校准hidden本就来自量化主模型(FP GEMM执行反量化值)。
+所以不是"用量化主模型hidden重新校准"，而是把GPTQ校准输入Xs换成板端FPGA硬件INT4 MVM路径实际产生的hidden(适配FP16归约/scale误差)，或RTL侧提升累加精度。详情WAVE21_MTP_ACCEPTANCE.md末尾；未commit/push。
+
+工程6(HBM_Version_20250823,只读)MVM精度核对：MAC为FP16×INT4+5bit guard+FP20输出，Accumulation_Delay3clk再FP20→FP16并叠加近似FP16/FP20加乘；tools/compare_mvm_precision.py单层实测大矩阵MVM rel L2 0.77%~1.18%(不是算子精度太低，是逐层FP16边界/近似算术40层累积)。
+64.7%为evidence/mtp_numeric_paths_v1.json的11/17 drafts小样本实测(非估算)，扩样本复跑超时。详情MTP_MVM_PRECISION_ANALYSIS.md；未commit/push。
+
+MTP方案（结合工程6,新增未提交）：tools/export_fpga_calib_hidden.py导出板端NPU final-norm hidden(q36-board-calib-hidden-v1)供量化侧替换GPTQ校准Xs；tools/compare_hidden_distribution.py实测板端hidden vs FP-GEMM hidden rel L2 0.860/cosine0.634，全局scale后0.774、per-channel仿射cross-fit 0.697 -> 本工程内补偿层不可行。
+方案分层：5A工程6 RTL(FP20→FP16边界放宽/近似加乘换FP32/BN identity旁路/LN用FP20 acc，需重烧bitstream)；5B量化侧用板端hidden重校准(最现实，不改bitstream)；5C已排除。详情MTP_MVM_PRECISION_ANALYSIS.md第5节；未commit/push。
+
+MTP完整技术分析文档（新增未提交）：MTP_ACCEPTANCE_DEEP_DIVE.md（931行/49KB，25段算子源码原文）。
+内容：硬件名词入门(FP16/INT4/FP20/group scale/MAC/guard/BN/近似算术/HBM行)、服务器quant-mtp与本工程NPU的MVM实现逐项对照(Quant脚本、Demo host/native桥、工程6 RTL的MAC/FP20_to_FP16/BN/LN/Softmax代码)、接受率与hidden偏移全部实测数据、误差累积机制、已证伪清单、三路线解决方案(工程6 RTL/量化侧重校准/本工程补偿层)及可行性评级、复现命令与执行checklist。
+结论：两边同一套GPTQ INT4权重，差异在FP-GEMM vs 硬件INT4 MVM+逐层FP16边界/近似算术的累积；首选方案是量化侧用板端hidden替换GPTQ校准Xs(本工程已备导出工具)。未commit/push。
+
+MTP深挖专题（新增未提交，MTP_ACCEPTANCE_DEEP_DIVE.md第11节）：30b的mvm_f16xi4生成图输出留HBM、ACT/EW直接读(设备内连续链)；本工程q36_graph_io每图q36_receive_feature读回host。
+tools/test_fp16_roundtrip.py实测全部65536个FP16位模式经q36_float/q36_half往返，63488个有限值0 mismatch -> 读回CPU内存本身位级无损；host中间算术(FP32精确)比30b设备近似ACT/EW更精确；全CPU数值路径(更多host往返)接受率反而64.7%最高。
+结论：数据流差异解释"为什么慢"(小DMA约9.4s/50% DMA时间)，不解释接受率低；30b方式不能解决MTP接受率，是提速路线(需改Compiler图stride/静态地址计划)。未commit/push。

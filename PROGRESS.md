@@ -254,3 +254,30 @@ Current usage: Compiler/README.md and Demo/README.md or run.txt. Archived docs d
 - Implemented `--expert-cache-pool <plan.json>` (default None): `ExpertPolicy` accepts per-layer slot plan, `ExpertCache` uses cumulative prefixes and a unified staging slot base, `FPGALinear`/`generate.py` pass and record the plan. `tools/build_expert_pool_plan.py` emits `q36-expert-pool-v1` from recorded miss stats (43-128 slots/layer, total 3440 = same HBM budget); `tools/compare_expert_pool.py` A/B; `tests/test_expert_pool_wave20.py` contracts (uniform default unchanged, disjoint addresses).
 - Pool A/B PASS with identical IDs/text but misses 3449->3447, upload bytes -0.03%, evictions 285->351, decode 1.924->1.999 (noise). No real gain; kept as RESEARCH_ONLY optional switch, not default.
 - `/tmp/vkn_wave20/SUMMARY.json` full harness PASS (one contract initially failed on a wrong example-plan sum, fixed). Conclusion: reducing misses is at the HBM budget limit; remaining directions are compiler-graph stride changes before revisiting DMA coalescing, or expert pack format compression. No commit/push; details in WAVE20_CACHE_POOL.md.
+
+## Wave 21: MTP acceptance diagnosis and fixable items (new uncommitted work)
+
+- Added the requested HBM layout/formula comment above `max_slots` in `runtime/linear.py`.
+- Large-sample measurement (`tools/measure_mtp_acceptance.py`, 5 prompts, 231 drafts): acceptance 39.8%, per-rank 52.6%/27.0%, mean length 1.797, vs quantization server 72.6%, 82.8%/62.4%, 2.45 (1168 drafts). First-rank draft already halves, so the issue is MTP single-step hidden quality.
+- Exclusions: CPU-dequant MTP vs FPGA INT4 MTP both 35.3% acceptance (MTP arithmetic not the cause); attention device vs cpu 54.5%/42.9% (not an attention-backend fix); FC concat order and zero-centered norm packing match vLLM. Root cause is structural: real INT4 main-model MVM (~13% CPU-vs-FPGA four-layer relative L2) shifts hidden away from the MTP calibration (pseudo-quantized FP) distribution; reaching 72.6% needs recalibrating MTP weights on the quant server with FPGA hidden, not changing Demo thresholds.
+- Code changes: `runtime/speculative.py` per-rank stats + `per_rank_acceptance`/`mean_acceptance_length`/`adaptive_steps`; `--mtp-adaptive-steps` (default off; A/B acceptance 54.5->64.7% but decode 1.818->1.761, no speedup, so not default); `runtime/state_checkpoint.py` `DeviceFullAttention` KV snapshot/restore fixes `--mtp-verify batch` crash (IDs/text now match serial but decode only 0.930 TPS, not promoted).
+- `/tmp/vkn_wave21/SUMMARY.json` full harness PASS; `tests/test_mtp_optimization_wave21.py` 3 contracts. MTP-on decode 1.818 / prefill 1.711 TPS vs --no-mtp 1.908-2.024, still no speedup. Details in WAVE21_MTP_ACCEPTANCE.md; no commit/push.
+
+## MTP CPU-MVM proposal check (new uncommitted work)
+
+- `tools/compare_mtp_cpu_mvm_large.py` large-sample isolation with fixed FPGA INT4 main model, switching only the MTP layer's projections (CPU FP32 dequant vs FPGA INT4 MVM): acceptance identical 61.5% (per-rank 76.9%/46.2%) on 26 drafts/arm, CPU draft generation 3x slower (2.533s vs 0.820s). Confirms MTP-layer arithmetic is not the acceptance bottleneck; only switching the main model to the server's FP-GEMM numeric path restores 64.7%.
+- No `--mtp-cpu-mvm` production switch (no gain, slower). Documented in WAVE21_MTP_ACCEPTANCE.md; full host/board regression unchanged; no commit/push.
+
+## MTP acceptance print and CPU-chain threading (new uncommitted work)
+
+- `generate.py` prints `MTP ACCEPTANCE: rate% (accepted/drafts), mean acceptance length, per-rank` at the end of MTP runs and writes it to PERFORMANCE.txt; verified on the FPGA path (8-token short run printed 100.000% (4/4)).
+- `--mtp-cpu-chain` skips `bind_cpu()` single-core affinity; with `OPENBLAS_NUM_THREADS=8` CPU-chain prefill 0.429->0.516 TPS, decode 0.059->0.066 TPS (dequant LRU/single-thread bit expansion dominates, so limited gain). Still a diagnostic path, not a practical inference mode.
+- Feasible next steps documented: 用板端 FPGA 硬件 INT4 执行路径产生的 hidden 替换量化脚本里的 FP-GEMM 校准 hidden (only evidence-backed way toward 72.6% acceptance, no Demo inference-code change), or independent large changes (compiler graph strides, expert pack compression). Full harness `/tmp/vkn_mtp_print/SUMMARY.json` PASS; no commit/push.
+
+## MTP B-plan wording correction (new uncommitted work)
+
+User pointed out the quant script already calibrates MTP with a quantized INT4 main model. Verified read-only in `quantize_mtp_vllm_native.py`: calibration `--load-main-quant` -> `inject_quantized_main_weights` (`:1645-1656`, comment says hidden should match on-board), and `quant-mtp` validation injects the same quantized main weights (`:954-957`, raises on failure). So calibration/validation are self-consistent FP-GEMM-executed INT4 weights, explaining 72.6%. The gap is the numeric *execution* path: FP GEMM on dequantized weights vs FPGA hardware INT4 MVM/FP16 reduction (~13% CPU-vs-FPGA four-layer relative L2). The correct B-plan is to replace GPTQ calibration inputs `Xs` with hidden actually produced by the FPGA hardware INT4 path (new export tool + quant-side cooperation), or improve RTL accumulation; not to redo "quantized main model calibration". Docs corrected; no commit/push.
+
+## MTP deep-dive document (new uncommitted work)
+
+- Added `MTP_ACCEPTANCE_DEEP_DIVE.md` (931 lines, 49KB, 25 verbatim code excerpts): hardware primer, server quant-mtp vs NPU MVM implementation with source from the quant script, Demo host/native bridges and engineering6 RTL (MAC/FP20_to_FP16/BN/LN/Softmax), all acceptance/hidden-shift measurements, error accumulation mechanism, disproved attempts, three solution routes with feasibility ratings, reproduction commands and checklist. Written for readers without hardware background; no production code changed, no commit/push.
