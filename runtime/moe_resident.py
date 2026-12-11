@@ -20,10 +20,28 @@ from runtime.cpp_math import PTR
 from runtime.layout import identity_bn
 
 ROOT = Path(__file__).resolve().parents[1]
+FEATURE_REUSE_MANIFEST = ROOT / 'generated_feature_reuse/manifest_feature_reuse.json'
 MOE_RES_LUT = 0x0e930000
 MOE_RES_PLANES = 0x0e940000
 PLANE_BYTES = 352  # gate/up BN 64 + scale 32 + down BN 256 bytes per port/item
 SCALE_EXP = 8      # device binary scale 2^8 for the down-projection input
+
+
+def verify_feature_reuse_manifest():
+    """Compiler-derived router feature address; refuses stale/mismatched output."""
+    manifest = json.loads(FEATURE_REUSE_MANIFEST.read_text())
+    if manifest.get('schema') != 'q36-feature-reuse-v1':
+        raise ValueError('Unsupported feature reuse manifest')
+    feature = manifest['feature']
+    if (manifest['router_graph'] != 'qwen36_linear_2048_256'
+            or list(feature['shape']) != [1, 1, 2048]
+            or feature['bytes_per_port'] != 128 or feature['offset'] != 0
+            or feature['address'] == manifest['output']['address']):
+        raise ValueError('Feature reuse manifest geometry mismatch')
+    header = (ROOT / 'generated_feature_reuse/q36_feature_reuse.h').read_text()
+    if f'#define Q36_ROUTER_FEATURE_ADDR 0x{feature["address"]:09x}ull' not in header:
+        raise ValueError('Feature reuse header/manifest address mismatch')
+    return int(feature['address'])
 
 
 def verify_moe_resident_manifest():
@@ -41,19 +59,22 @@ def verify_moe_resident_manifest():
 
 
 class MoeResident:
-    def __init__(self, provider, prefill_enabled=False):
+    def __init__(self, provider, prefill_enabled=False, reuse=False):
         verify_moe_resident_manifest()
         self.prefill_enabled = prefill_enabled
         self.provider = provider
         self.board = provider.board
         lib = self.board.lib
         lib.q36_moe_resident_io.argtypes = [C.c_void_p, C.c_void_p, C.c_int, C.c_int,
-                                            PTR, C.POINTER(C.c_uint64), PTR]
+                                            PTR, C.POINTER(C.c_uint64), PTR,
+                                            C.c_int, C.c_uint64]
         lib.q36_moe_resident_io.restype = C.c_int
         # The 16-segment secant ACT table makes some prompts diverge; the more
         # accurate optimal/equal-error table keeps greedy output identical to
         # the exact CPU-SiLU batch path. Scoped to this chain's LUT only.
         self.board._dma(0, MOE_RES_LUT, data=table('silu', 'optimal'))
+        self.reuse = bool(reuse)
+        self.reuse_addr = verify_feature_reuse_manifest() if self.reuse else 0
         self.calls = 0
 
     def apply(self, inputs, prefixes, common_input=False):
@@ -93,7 +114,8 @@ class MoeResident:
         addresses = (C.c_uint64 * len(params))(*params)
         self.board._record_native(lambda: self.board.lib.q36_moe_resident_io(
             self.board.handle, self.board.io_handle, count, 1 if common_input else 0,
-            flat.ctypes.data_as(PTR), addresses, result.ctypes.data_as(PTR)))
+            flat.ctypes.data_as(PTR), addresses, result.ctypes.data_as(PTR),
+            1 if (self.reuse and common_input) else 0, self.reuse_addr))
         if not np.isfinite(result).all():
             self.board.poisoned = True
             raise ValueError('Nonfinite resident MoE chain output')

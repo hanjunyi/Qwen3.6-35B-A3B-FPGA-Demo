@@ -1,0 +1,473 @@
+{
+ "created_by": "hanjunyi",
+ "schema": "q36-performance-npu-arms-v1",
+ "note": "Same command as evidence/pipeline_profile_v6.json, only --gdn-backend changed. cpp_default is the production ruler; C-family arms are RESEARCH_ONLY and fail the CPU strict accuracy gate.",
+ "sources": {
+  "cpp_default": "evidence/pipeline_profile_v6.json",
+  "c-full-stage": "evidence/pipeline_profile_npu_c-full-stage.json",
+  "c-k-narrow": "evidence/pipeline_profile_npu_c-k-narrow.json"
+ },
+ "arms": {
+  "cpp_default": {
+   "gdn_backend": "cpp",
+   "status": "COMPLETED",
+   "wall_s": 23.695924870989984,
+   "prefill_tokens_per_s": 1.742368555211093,
+   "decode_tokens_per_s": 2.014962909779096,
+   "generated_ids": [
+    109266,
+    6115,
+    103724,
+    95974,
+    96359,
+    96617,
+    96094,
+    3709,
+    96336,
+    117593,
+    95974,
+    96359,
+    103911,
+    117356,
+    97796,
+    98277,
+    103725,
+    3709,
+    116577,
+    101882,
+    138062,
+    1710,
+    248046
+   ],
+   "text": "你好！我是通义千问，由阿里云通义实验室自主研发的大语言模型，很高兴为你提供帮助。",
+   "generated_id_count": 23,
+   "launches": 129050,
+   "dma_s": 18.44343462314687,
+   "dma_calls": 631801,
+   "dma_bytes": 7161364352,
+   "exec_s": 1.703578253000005,
+   "mvm_s": 1.703578253000005,
+   "mvms": 35539,
+   "expert_upload_s": 7.663775443739723,
+   "expert_upload_bytes": 5870059520,
+   "gdn_device_s": 0,
+   "cpu_math_s": 1.6037275714043062,
+   "moe_total_s": 13.938661094289273,
+   "decode_tokens": 22,
+   "decode_wall_s": 10.77192376102903,
+   "gdn_layer_s_per_token": 0.34462127633742057,
+   "fa_layer_s_per_token": 0.14458658041257877,
+   "gdn_layer_starts": 59004,
+   "fa_layer_starts": 21912,
+   "prefill_wall_s": 10.904640269000083,
+   "prefill_stages": {
+    "experts.prefill_groups@prefill": {
+     "seconds": 6.5493632918805815,
+     "starts": 24320
+    },
+    "npu.group.qwen36_gdn_projection@prefill": {
+     "seconds": 1.0818179217167199,
+     "starts": 7980
+    },
+    "proj.gdn_out@prefill": {
+     "seconds": 0.653201119042933,
+     "starts": 1140
+    },
+    "attention.device_step@prefill": {
+     "seconds": 0.6079957019537687,
+     "starts": 2660
+    },
+    "proj.router@prefill": {
+     "seconds": 0.6001498393306974,
+     "starts": 760
+    },
+    "npu.group.qwen36_full_attention_projection@prefill": {
+     "seconds": 0.41536879292107187,
+     "starts": 1900
+    },
+    "ln.npu@prefill": {
+     "seconds": 0.36580579704605043,
+     "starts": 343
+    },
+    "proj.fa_o@prefill": {
+     "seconds": 0.21333473417325877,
+     "starts": 380
+    },
+    "experts.execute@prefill": {
+     "seconds": 0.17021689610555768,
+     "starts": 27360
+    },
+    "gdn.cpu_cpp@prefill": {
+     "seconds": 0.12220973003422841,
+     "starts": 0
+    },
+    "ln.cpu@prefill": {
+     "seconds": 0.044607935938984156,
+     "starts": 0
+    },
+    "router.top8@prefill": {
+     "seconds": 0.014633147977292538,
+     "starts": 0
+    },
+    "cpu.sigmoid@prefill": {
+     "seconds": 0.00037932899431325495,
+     "starts": 0
+    }
+   },
+   "decode_stages": {
+    "experts.cache_policy@decode": {
+     "seconds": 2.5473787900118623,
+     "starts": 0
+    },
+    "experts.execute@decode": {
+     "seconds": 1.838408588024322,
+     "starts": 63360
+    },
+    "npu.group.qwen36_gdn_projection@decode": {
+     "seconds": 1.2698511810740456,
+     "starts": 9240
+    },
+    "proj.gdn_out@decode": {
+     "seconds": 0.7588529103668407,
+     "starts": 1320
+    },
+    "proj.router@decode": {
+     "seconds": 0.5313997288467363,
+     "starts": 880
+    },
+    "ln.npu@decode": {
+     "seconds": 0.2771439799689688,
+     "starts": 418
+    },
+    "gdn.cpu_cpp@decode": {
+     "seconds": 0.16243978941929527,
+     "starts": 0
+    },
+    "ln.cpu@decode": {
+     "seconds": 0.08323966813622974,
+     "starts": 0
+    },
+    "router.top8@decode": {
+     "seconds": 0.017353553703287616,
+     "starts": 0
+    },
+    "cpu.sigmoid@decode": {
+     "seconds": 0.007288453169167042,
+     "starts": 0
+    }
+   }
+  },
+  "c-full-stage": {
+   "gdn_backend": "c-full-stage",
+   "status": "COMPLETED",
+   "wall_s": 43.338335954002105,
+   "prefill_tokens_per_s": 1.1055971096210861,
+   "decode_tokens_per_s": 1.2184781781423748,
+   "generated_ids": [
+    109266,
+    6115,
+    103724,
+    95974,
+    96359,
+    96617,
+    96094,
+    3709,
+    96336,
+    117593,
+    95974,
+    96359,
+    103911,
+    98663,
+    97039,
+    97796,
+    98277,
+    103725,
+    1710,
+    116577,
+    111567,
+    97287,
+    3709,
+    98691,
+    111454,
+    96598,
+    97319,
+    98179,
+    10992,
+    248046
+   ],
+   "text": "你好！我是通义千问，由阿里云通义实验室独立开发的大语言模型。很高兴与你交流，有什么我可以帮你的吗？",
+   "generated_id_count": 30,
+   "launches": 466104,
+   "dma_s": 30.93947073819578,
+   "dma_calls": 1092457,
+   "dma_bytes": 11457389440,
+   "exec_s": 7.276875824000013,
+   "mvm_s": 7.276875824000013,
+   "mvms": 38850,
+   "expert_upload_s": 8.431461285508703,
+   "expert_upload_bytes": 6386352128,
+   "gdn_device_s": 16.1252557663247,
+   "cpu_math_s": 1.5394913747441024,
+   "moe_total_s": 15.894595229794504,
+   "decode_tokens": 29,
+   "decode_wall_s": 23.607181449973723,
+   "gdn_layer_s_per_token": 0.6700356243015668,
+   "fa_layer_s_per_token": 0.14353984013071347,
+   "gdn_layer_starts": 264828,
+   "fa_layer_starts": 28884,
+   "prefill_wall_s": 17.185232999996515,
+   "prefill_stages": {
+    "experts.prefill_groups@prefill": {
+     "seconds": 6.607951608020812,
+     "starts": 24320
+    },
+    "npu.native_io_block@prefill": {
+     "seconds": 6.1718349270522594,
+     "starts": 153156
+    },
+    "npu.group.qwen36_gdn_projection@prefill": {
+     "seconds": 1.089196256158175,
+     "starts": 7980
+    },
+    "proj.gdn_out@prefill": {
+     "seconds": 0.6509521841362584,
+     "starts": 1140
+    },
+    "attention.device_step@prefill": {
+     "seconds": 0.6030985325342044,
+     "starts": 2660
+    },
+    "proj.router@prefill": {
+     "seconds": 0.5984497654717416,
+     "starts": 760
+    },
+    "npu.group.qwen36_full_attention_projection@prefill": {
+     "seconds": 0.4143433859862853,
+     "starts": 1900
+    },
+    "ln.npu@prefill": {
+     "seconds": 0.3627016629616264,
+     "starts": 343
+    },
+    "proj.fa_o@prefill": {
+     "seconds": 0.21437360605341382,
+     "starts": 380
+    },
+    "experts.execute@prefill": {
+     "seconds": 0.17096208294969983,
+     "starts": 27360
+    },
+    "ln.cpu@prefill": {
+     "seconds": 0.05587442737305537,
+     "starts": 0
+    },
+    "router.top8@prefill": {
+     "seconds": 0.014378341555129737,
+     "starts": 0
+    },
+    "cpu.sigmoid@prefill": {
+     "seconds": 0.0003939259913749993,
+     "starts": 0
+    }
+   },
+   "decode_stages": {
+    "npu.native_io_block@decode": {
+     "seconds": 9.506842623872217,
+     "starts": 282228
+    },
+    "experts.cache_policy@decode": {
+     "seconds": 3.229690177802695,
+     "starts": 0
+    },
+    "experts.execute@decode": {
+     "seconds": 2.415240906935651,
+     "starts": 83520
+    },
+    "npu.group.qwen36_gdn_projection@decode": {
+     "seconds": 1.6656251477252226,
+     "starts": 12180
+    },
+    "proj.gdn_out@decode": {
+     "seconds": 0.9957752380869351,
+     "starts": 1740
+    },
+    "proj.router@decode": {
+     "seconds": 0.6931885362428147,
+     "starts": 1160
+    },
+    "ln.npu@decode": {
+     "seconds": 0.372392992983805,
+     "starts": 551
+    },
+    "ln.cpu@decode": {
+     "seconds": 0.12179973788443021,
+     "starts": 0
+    },
+    "router.top8@decode": {
+     "seconds": 0.024473086203215644,
+     "starts": 0
+    },
+    "cpu.sigmoid@decode": {
+     "seconds": 0.010122243780642748,
+     "starts": 0
+    }
+   }
+  },
+  "c-k-narrow": {
+   "gdn_backend": "c-k-narrow",
+   "status": "COMPLETED",
+   "wall_s": 41.34409758602851,
+   "prefill_tokens_per_s": 1.1569882899496877,
+   "decode_tokens_per_s": 1.2850445850882184,
+   "generated_ids": [
+    109266,
+    6115,
+    103724,
+    95974,
+    96359,
+    96617,
+    96094,
+    3709,
+    96336,
+    117593,
+    95974,
+    96359,
+    103911,
+    98663,
+    97039,
+    97796,
+    98277,
+    103725,
+    1710,
+    116577,
+    111567,
+    97287,
+    3709,
+    98691,
+    111454,
+    96598,
+    97319,
+    98179,
+    10992,
+    248046
+   ],
+   "text": "你好！我是通义千问，由阿里云通义实验室独立开发的大语言模型。很高兴与你交流，有什么我可以帮你的吗？",
+   "generated_id_count": 30,
+   "launches": 466104,
+   "dma_s": 29.365782791495988,
+   "dma_calls": 1092497,
+   "dma_bytes": 10139460480,
+   "exec_s": 7.281873932000013,
+   "mvm_s": 7.281873932000013,
+   "mvms": 38850,
+   "expert_upload_s": 8.420123788702767,
+   "expert_upload_bytes": 6386352128,
+   "gdn_device_s": 14.165716790477745,
+   "cpu_math_s": 1.5374884302145801,
+   "moe_total_s": 15.876603275624802,
+   "decode_tokens": 29,
+   "decode_wall_s": 22.373694765992695,
+   "gdn_layer_s_per_token": 0.6282915531382656,
+   "fa_layer_s_per_token": 0.1427522525903849,
+   "gdn_layer_starts": 264828,
+   "fa_layer_starts": 28884,
+   "prefill_wall_s": 16.42189203001908,
+   "prefill_stages": {
+    "experts.prefill_groups@prefill": {
+     "seconds": 6.608427025930723,
+     "starts": 24320
+    },
+    "npu.native_io_block@prefill": {
+     "seconds": 5.40673594569671,
+     "starts": 153156
+    },
+    "npu.group.qwen36_gdn_projection@prefill": {
+     "seconds": 1.0850095490168314,
+     "starts": 7980
+    },
+    "proj.gdn_out@prefill": {
+     "seconds": 0.6523567517870106,
+     "starts": 1140
+    },
+    "attention.device_step@prefill": {
+     "seconds": 0.6078045569884125,
+     "starts": 2660
+    },
+    "proj.router@prefill": {
+     "seconds": 0.5972385621862486,
+     "starts": 760
+    },
+    "npu.group.qwen36_full_attention_projection@prefill": {
+     "seconds": 0.41610079919337295,
+     "starts": 1900
+    },
+    "ln.npu@prefill": {
+     "seconds": 0.3631472012202721,
+     "starts": 343
+    },
+    "proj.fa_o@prefill": {
+     "seconds": 0.21420203792513348,
+     "starts": 380
+    },
+    "experts.execute@prefill": {
+     "seconds": 0.17221987279481255,
+     "starts": 27360
+    },
+    "ln.cpu@prefill": {
+     "seconds": 0.05399846183718182,
+     "starts": 0
+    },
+    "router.top8@prefill": {
+     "seconds": 0.014420850697206333,
+     "starts": 0
+    },
+    "cpu.sigmoid@prefill": {
+     "seconds": 0.00038781194598414004,
+     "starts": 0
+    }
+   },
+   "decode_stages": {
+    "npu.native_io_block@decode": {
+     "seconds": 8.316030609916197,
+     "starts": 282228
+    },
+    "experts.cache_policy@decode": {
+     "seconds": 3.2104560581210535,
+     "starts": 0
+    },
+    "experts.execute@decode": {
+     "seconds": 2.4239681675389875,
+     "starts": 83520
+    },
+    "npu.group.qwen36_gdn_projection@decode": {
+     "seconds": 1.6740248720161617,
+     "starts": 12180
+    },
+    "proj.gdn_out@decode": {
+     "seconds": 0.9917027156043332,
+     "starts": 1740
+    },
+    "proj.router@decode": {
+     "seconds": 0.6937099054048304,
+     "starts": 1160
+    },
+    "ln.npu@decode": {
+     "seconds": 0.366690079215914,
+     "starts": 551
+    },
+    "ln.cpu@decode": {
+     "seconds": 0.11851559765636921,
+     "starts": 0
+    },
+    "router.top8@decode": {
+     "seconds": 0.02436472027329728,
+     "starts": 0
+    },
+    "cpu.sigmoid@decode": {
+     "seconds": 0.01001848789746873,
+     "starts": 0
+    }
+   }
+  }
+ }
+}

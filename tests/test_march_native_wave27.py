@@ -26,6 +26,8 @@ class Wave27Tests(unittest.TestCase):
         self.assertNotIn('cpus=1', policy)
         self.assertIn("default='cpp'", cli)
 
+    @unittest.skipUnless(all((ROOT / f'runs/march_r{i}_base/run.json').exists()
+                             for i in (1, 2, 3)), 'wave27 board evidence not in this checkout')
     def test_three_paired_rounds_are_exact(self):
         base = []
         native = []

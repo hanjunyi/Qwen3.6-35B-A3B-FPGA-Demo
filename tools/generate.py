@@ -26,6 +26,8 @@ def main():
                    help='30b-style resident full-attention chain: generated FA core + gate/scale + o_proj in one native entry (experimental)')
     p.add_argument('--moe-resident-prefill',action=argparse.BooleanOptionalAction,default=False,
                    help='Diagnostic: also route prefill multi-token expert batches through the resident chain (default off: measured slower due to 7 starts/item)')
+    p.add_argument('--moe-resident-reuse',action=argparse.BooleanOptionalAction,default=True,
+                   help='7-step decode expert chain reuses the router graph device-resident feature (compiler-derived address, default on; --no-moe-resident-reuse restores the duplicate feature upload)')
     p.add_argument('--moe-resident-chain',action=argparse.BooleanOptionalAction,default=True,
                    help='30b-style fused expert chain: generated 7-step header owns gate/up MVM, ACT, MUL, scale EW, down MVM; intermediates stay in HBM (default on; --no-moe-resident-chain restores the exact host-activation batch path)')
     p.add_argument('--moe-npu-act',action=argparse.BooleanOptionalAction,default=False,
@@ -221,7 +223,8 @@ def main():
                 if plan.get('schema')!='q36-expert-pool-v1':raise ValueError('Unsupported expert pool plan')
                 pool=[int(x) for x in plan['slots']]
                 if len(pool)!=40:raise ValueError('Expert pool plan must cover 40 layers')
-            provider=FPGALinear(assets,board,args.expert_slots,args.cache_policy,args.cache_horizon,c1_fused=args.gdn_backend=='c1-fused',mtp_assets=mtp_assets,npu_act=args.moe_npu_act,pool=pool,resident_chain=args.moe_resident_chain,resident_prefill=args.moe_resident_prefill)
+            provider=FPGALinear(assets,board,args.expert_slots,args.cache_policy,args.cache_horizon,c1_fused=args.gdn_backend=='c1-fused',mtp_assets=mtp_assets,npu_act=args.moe_npu_act,pool=pool,resident_chain=args.moe_resident_chain,resident_prefill=args.moe_resident_prefill,
+                                  resident_reuse=args.moe_resident_reuse)
             if not 0<=args.expert_cache_verify_limit<=1000:raise ValueError('--expert-cache-verify-limit must be0..1000')
             provider.cache.verify_limit=args.expert_cache_verify_limit
             report['optimization']={'native_io':not args.python_io,'debug_clear':args.debug_clear,
@@ -238,6 +241,7 @@ def main():
                                     'moe_npu_act':args.moe_npu_act,
                                     'moe_resident_chain':args.moe_resident_chain,
                                     'moe_resident_prefill':args.moe_resident_prefill,
+                                    'moe_resident_reuse':args.moe_resident_reuse,
                                     'ln_cpu_layers':ln_cpu_layers,
                                     'gdn_backend':args.gdn_backend,
                                     'gdn_kn_witness':args.gdn_kn_witness,

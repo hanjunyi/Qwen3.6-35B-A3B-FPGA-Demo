@@ -1,0 +1,35 @@
+{
+  "created_by": "hanjunyi",
+  "schema": "q36-feature-reuse-v1",
+  "pipeline": "adr -> infer_type -> backend.build -> get_source",
+  "source_manifest": "output/model_manifest.json",
+  "router_graph": "qwen36_linear_2048_256",
+  "feature": {
+    "name": "input",
+    "symbol": "runtime0",
+    "offset": 0,
+    "shape": [
+      1,
+      1,
+      2048
+    ],
+    "address": 234881024,
+    "bytes_per_port": 128
+  },
+  "output": {
+    "name": "output",
+    "symbol": "runtime1",
+    "offset": 0,
+    "shape": [
+      1,
+      1,
+      256
+    ],
+    "address": 234881152,
+    "bytes_per_port": 32
+  },
+  "layout": "2048 FP16 lanes = 4 groups x 16 lanes x 32 ports, 128 bytes/port",
+  "consumer": "generated_moe_resident/q36_moe_resident.h model_run",
+  "production_promoted": false,
+  "status": "RESEARCH_ONLY"
+}

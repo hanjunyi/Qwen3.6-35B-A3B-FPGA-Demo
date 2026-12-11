@@ -43,3 +43,12 @@
 4. #2 若要推广需 RTL 支持"一次 start 多 step"或减少每 item step 数；#4/#6 需精度能力/独立验收；#7/#9 结构性必需，不做。
 
 旧工程/工程6/Quant/远端只读，不改 bitstream/驱动/系统配置，共享锁有限等待、不 kill 他人进程；不 commit/push。
+
+## Wave 29 更新：router 图特征 → 专家链的重复上传已消除
+
+新识别的边界：`q36_graph_io` 为 router MVM 上传 `_scaled(normalized)` 到
+`runtime0`（`qwen36_linear_2048_256` 的输入符号）后，紧接着的 7 步常驻专家链
+又把同一份 FP16 行上传一次。Compiler 从标准 backend.build manifest 导出地址宏，
+Demo 把链输入绑到该地址并跳过上传，三层校验（manifest/头/HAL）保证不静默复用。
+decode +4.6%、IDs/text 逐位一致、dma_calls -28160；详见 `WAVE29_FEATURE_REUSE.md`。
+#1（decode 专家链）内部边界进一步收敛；#3、#5、#6 的结论不变。

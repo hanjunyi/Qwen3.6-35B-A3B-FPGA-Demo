@@ -305,3 +305,9 @@ User pointed out the quant script already calibrates MTP with a quantized INT4 m
 - Kept the verified cpp default. Tried OpenMP over independent GDN heads (no FP32 rounding change): 1 vs 4 threads made decode 2.046->1.613, cpu_math_s 1.629->2.363 (thread-team overhead + wider affinity hurting MMIO/DMA); fully reverted to HEAD.
 - Kept `-march=native` on `cpu_kernels.so` only (`-ffp-contract=off` retained; target machine rebuilds locally). Three paired build-alternating rounds: IDs/text exact, cpu_math_s mean 1.614->1.588 (-1.6%), decode mean 2.045->2.051 (+0.3%, within noise). Free same-precision micro-opt, no claimed end-to-end speedup.
 - Contracts `tests/test_march_native_wave27.py` registered in the harness; details WAVE27_MICRO_OPT.md. Host arithmetic tuning exhausted; next topic is pure-NPU GDN per user. No commit/push.
+
+## Wave 29: Compiler-derived router feature reuse in the expert chain (new uncommitted work)
+
+- B-tier joint work: found that router MVM (`qwen36_linear_2048_256`) stages the scaled 2048-lane hidden at `runtime0`, then `MoeResident.apply` uploads the identical rows again to `MOE_RES_INPUT`. Compiler `script/only_hbm/qwen36_feature_reuse.py` derives the address from the standard backend.build manifest and emits `generated_feature_reuse/`; Demo HAL binds the 7-step chain to that device-resident feature and skips the duplicate upload (address checks in compiler manifest, HAL and Python).
+- No arithmetic change: BN/scale planes, LUT, 7 steps, readback identical. CLI `--moe-resident-reuse` default ON with `--no-` fallback.
+- Three paired rounds: decode mean 2.069->2.164 TPS (+4.6%), IDs/text exact, dma_calls -28160 every round (=880 chains x 32 ports), dma_s -0.465s in the probe round; prefill flat. MTP/second-prompt smoke IDs/text/acceptance identical (37.5%). Contracts `tests/test_feature_reuse_wave29.py`; details WAVE29_FEATURE_REUSE.md. No commit/push.

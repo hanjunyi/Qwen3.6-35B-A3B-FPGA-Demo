@@ -26,7 +26,7 @@ class CPULinear:
 
 
 class FPGALinear:
-    def __init__(self,assets,board,slots=24,policy='decay_lfu',horizon=16,c1_fused=False,mtp_assets=None,npu_act=False,pool=None,resident_chain=False,resident_prefill=False):
+    def __init__(self,assets,board,slots=24,policy='decay_lfu',horizon=16,c1_fused=False,mtp_assets=None,npu_act=False,pool=None,resident_chain=False,resident_prefill=False,resident_reuse=False):
         self.assets,self.board=assets,board;self.resident={};self.bn={};self.active={}
         if npu_act:
             from runtime.moe_act import MoeAct,verify_moe_act_manifest
@@ -35,7 +35,7 @@ class FPGALinear:
         if resident_chain:
             from runtime.moe_resident import MoeResident,verify_moe_resident_manifest
             verify_moe_resident_manifest()
-            self.moe_chain=MoeResident(self,prefill_enabled=resident_prefill)
+            self.moe_chain=MoeResident(self,prefill_enabled=resident_prefill,reuse=resident_reuse)
 
         self.c1_fused=c1_fused;self.c1_expanded={}
         self.stats={'calls':0,'resident_bytes':0,'resident_load_s':0.,'subgraphs':0}

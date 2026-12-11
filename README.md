@@ -126,6 +126,10 @@ OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I tools/compare_gdn_dialogs.py
 
 `--moe-resident-chain`（默认开启，`--no-moe-resident-chain` 回退）：Compiler 生成 7 步连续 CSR 的 `generated_moe_resident/q36_moe_resident.h`，一次 native 入口只上传输入与读回最终结果，中间结果留 HBM；实测 decode 1.928→2.041 TPS、dma_calls -4.3%，IDs/text 逐位一致。仅覆盖 decode 专家链，详见 **WAVE22_RESIDENT_CHAIN.md**。
 
+## Compiler 图地址驱动的专家链特征复用（新增未提交，默认开启）
+
+`--moe-resident-reuse`（默认开启，`--no-moe-resident-reuse` 回退）：Compiler 从 `backend.build` 的 `model_manifest.json` 导出 `generated_feature_reuse/q36_feature_reuse.h`（router 图 `runtime0` 地址），Demo 的 7 步专家链直接复用该设备驻留特征，跳过每 decode 层 32 次重复小包上传；编译/头/manifest 三层地址校验，算术零改动。三轮配对 decode 2.069→2.164 TPS（+4.6%）、IDs/text 逐位一致、dma_calls 稳定 -28160，MTP 验收一致。部署需携带 `generated_feature_reuse/`，详见 **WAVE29_FEATURE_REUSE.md**。
+
 ## MTP 完整技术分析文档（新增未提交）
 
 `MTP_ACCEPTANCE_DEEP_DIVE.md`：从硬件名词入门到两边 MVM 算子源码原文（Quant 脚本、Demo 桥接层、工程6 RTL）、全部实测数据、误差累积机制、解决方案与可行性评级。适合详细研究；本轮未改生产代码。

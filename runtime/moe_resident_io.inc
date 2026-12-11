@@ -8,8 +8,12 @@ static constexpr uint64_t MOE_RES_SCRATCH=0x0e910000;
 static constexpr uint64_t MOE_RES_OUT=0x0e920000;
 static constexpr int MOE_RES_PARAMS=11; // 8 constants + 3 device scratch rows
 
+// reuse_input binds the chain input to the router graph's device-resident
+// feature (compiler-derived Q36_ROUTER_FEATURE_ADDR), avoiding a second host
+// upload of the identical scaled FP16 rows. reuse_addr must match the header.
 extern "C" int q36_moe_resident_io(HANDLE h,void* opaque,int count,int common_input,
-    const float* inputs,const uint64_t* params,float* results) {
+    const float* inputs,const uint64_t* params,float* results,
+    int reuse_input,uint64_t reuse_addr) {
     try {
         if(!h||!opaque||count<1||count>128||!inputs||!params||!results||
            (common_input!=0&&common_input!=1))
@@ -22,10 +26,17 @@ extern "C" int q36_moe_resident_io(HANDLE h,void* opaque,int count,int common_in
         (void)rows;(void)channels;
         // q36_moe_upload_rows handles the [row,group,lane] layout used by the
         // generated mvm_f16xi4 graph when the input has 2048 channels.
-        q36_moe_upload_rows(io,inputs,common_input?1:count,2048,MOE_RES_INPUT);
+        uint64_t input_base=MOE_RES_INPUT;
+        if(reuse_input){
+            if(common_input!=1||reuse_addr!=Q36_ROUTER_FEATURE_ADDR)
+                throw std::runtime_error("Invalid device-resident feature reuse");
+            input_base=Q36_ROUTER_FEATURE_ADDR;
+        }else{
+            q36_moe_upload_rows(io,inputs,common_input?1:count,2048,MOE_RES_INPUT);
+        }
         auto started=std::chrono::steady_clock::now();
         for(int item=0;item<count;++item) {
-            uint64_t in[1]={MOE_RES_INPUT+(common_input?0:uint64_t(item)*128)};
+            uint64_t in[1]={input_base+(common_input?0:uint64_t(item)*128)};
             uint64_t out[1]={MOE_RES_OUT+uint64_t(item)*128};
             uint64_t p[MOE_RES_PARAMS];
             for(int i=0;i<8;++i)p[i]=params[item*8+i];
