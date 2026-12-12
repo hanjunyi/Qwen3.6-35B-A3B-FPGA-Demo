@@ -59,7 +59,7 @@ def verify_moe_resident_manifest():
 
 
 class MoeResident:
-    def __init__(self, provider, prefill_enabled=False, reuse=False):
+    def __init__(self, provider, prefill_enabled=False, reuse=False, fast=False):
         verify_moe_resident_manifest()
         self.prefill_enabled = prefill_enabled
         self.provider = provider
@@ -75,6 +75,13 @@ class MoeResident:
         self.board._dma(0, MOE_RES_LUT, data=table('silu', 'optimal'))
         self.reuse = bool(reuse)
         self.reuse_addr = verify_feature_reuse_manifest() if self.reuse else 0
+        self.fast = bool(fast)
+        if self.fast:
+            fn = self.board.lib.q36_moe_resident_fast_io
+            fn.argtypes = [C.c_void_p, C.c_void_p, C.c_int, C.c_int,
+                           PTR, C.POINTER(C.c_uint64), PTR, PTR,
+                           C.c_int, C.c_uint64]
+            fn.restype = C.c_int
         self.calls = 0
 
     def apply(self, inputs, prefixes, common_input=False):
@@ -87,35 +94,47 @@ class MoeResident:
         scaled = [self.provider._scaled(np.ascontiguousarray(row)) for row in x]
         data = np.stack([d for d, f in scaled])
         factors = [f for d, f in scaled]
-        planes = np.zeros((32, count * PLANE_BYTES), dtype=np.uint8)
-        params = []
-        scale = float(2 ** SCALE_EXP)
-        inv_scale = 1.0 / scale
-        half = np.float16(scale).view(np.uint16).item()
-        for item, prefix in enumerate(prefixes):
-            off = item * PLANE_BYTES
-            inv_in = 1.0 / factors[item if not common_input else 0]
-            planes[:, off:off + 64] = identity_bn(512, inv_in).view(np.uint8).reshape(32, 64)
-            planes[:, off + 64:off + 96] = np.full((32, 16), half, dtype=np.uint16).view(np.uint8)
-            planes[:, off + 96:off + 352] = identity_bn(2048, inv_scale).view(np.uint8).reshape(32, 256)
-            params.extend([
-                self.provider._weight(prefix + '.gate_proj', 2048, 512),
-                MOE_RES_PLANES + off,
-                MOE_RES_LUT,
-                self.provider._weight(prefix + '.up_proj', 2048, 512),
-                MOE_RES_PLANES + off,  # same inverse-input BN gain
-                MOE_RES_PLANES + off + 64,
-                self.provider._weight(prefix + '.down_proj', 512, 2048),
-                MOE_RES_PLANES + off + 96,
-            ])
-        self.board.upload(planes, MOE_RES_PLANES)
         flat = np.ascontiguousarray(data.reshape(rows * 2048), dtype=np.float32)
         result = np.empty(count * 2048, dtype=np.float32)
-        addresses = (C.c_uint64 * len(params))(*params)
-        self.board._record_native(lambda: self.board.lib.q36_moe_resident_io(
-            self.board.handle, self.board.io_handle, count, 1 if common_input else 0,
-            flat.ctypes.data_as(PTR), addresses, result.ctypes.data_as(PTR),
-            1 if (self.reuse and common_input) else 0, self.reuse_addr))
+        weights = []
+        for prefix in prefixes:
+            weights.extend([
+                self.provider._weight(prefix + '.gate_proj', 2048, 512),
+                self.provider._weight(prefix + '.up_proj', 2048, 512),
+                self.provider._weight(prefix + '.down_proj', 512, 2048)])
+        addresses = (C.c_uint64 * len(weights))(*weights)
+        factors_native = np.ascontiguousarray(factors, dtype=np.float32)
+        reuse_flag = 1 if (self.reuse and common_input) else 0
+        if self.fast:
+            self.board._record_native(lambda: self.board.lib.q36_moe_resident_fast_io(
+                self.board.handle, self.board.io_handle, count, 1 if common_input else 0,
+                flat.ctypes.data_as(PTR), addresses,
+                factors_native.ctypes.data_as(PTR), result.ctypes.data_as(PTR),
+                reuse_flag, self.reuse_addr))
+        else:
+            # Exact host-plane reference used by the A/B switch.
+            planes = np.zeros((32, count * PLANE_BYTES), dtype=np.uint8)
+            params = []
+            scale = float(2 ** SCALE_EXP)
+            inv_scale = 1.0 / scale
+            half = np.float16(scale).view(np.uint16).item()
+            for item, prefix in enumerate(prefixes):
+                off = item * PLANE_BYTES
+                inv_in = 1.0 / factors[item if not common_input else 0]
+                planes[:, off:off + 64] = identity_bn(512, inv_in).view(np.uint8).reshape(32, 64)
+                planes[:, off + 64:off + 96] = np.full((32, 16), half, dtype=np.uint16).view(np.uint8)
+                planes[:, off + 96:off + 352] = identity_bn(2048, inv_scale).view(np.uint8).reshape(32, 256)
+                params.extend([
+                    weights[item * 3 + 0], MOE_RES_PLANES + off, MOE_RES_LUT,
+                    weights[item * 3 + 1], MOE_RES_PLANES + off,
+                    MOE_RES_PLANES + off + 64, weights[item * 3 + 2],
+                    MOE_RES_PLANES + off + 96])
+            self.board.upload(planes, MOE_RES_PLANES)
+            bindings = (C.c_uint64 * len(params))(*params)
+            self.board._record_native(lambda: self.board.lib.q36_moe_resident_io(
+                self.board.handle, self.board.io_handle, count, 1 if common_input else 0,
+                flat.ctypes.data_as(PTR), bindings, result.ctypes.data_as(PTR),
+                reuse_flag, self.reuse_addr))
         if not np.isfinite(result).all():
             self.board.poisoned = True
             raise ValueError('Nonfinite resident MoE chain output')

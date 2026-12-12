@@ -40,7 +40,7 @@ class Wave22Tests(unittest.TestCase):
             self.assertIn(text, src)
         linear = (ROOT / 'runtime/linear.py').read_text()
         self.assertIn("if hasattr(self,'moe_chain'):", linear)
-        self.assertIn('self.moe_chain=MoeResident(self,prefill_enabled=resident_prefill,reuse=resident_reuse)', linear)
+        self.assertIn('self.moe_chain=MoeResident(self,prefill_enabled=resident_prefill,reuse=resident_reuse,fast=resident_fast)', linear)
         self.assertNotIn('self.resident=MoeResident', linear)
 
     def test_cli_default_and_fallback(self):

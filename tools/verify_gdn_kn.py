@@ -40,7 +40,7 @@ def main():
     run('build', [sys.executable, '-I', str(ROOT / 'tools/build.py')], 'build')
     for name in ['test_gdn_kn.py', 'test_gdn_kn_pack.py', 'test_gdn_zero_padding.py', 'test_c_full_contract.py', 'test_c_state_reset.py',
                  'test_c_validation.py', 'test_cpu_math.py', 'test_layout.py',
-                 'test_compiled_schedule.py', 'test_act_table.py','test_fa_device.py','test_fa_offload.py','test_alignment_wave13.py','test_gdn_alignment_wave15.py','test_moe_alignment_wave17.py','test_expert_io_wave19.py','test_expert_pool_wave20.py','test_mtp_optimization_wave21.py','test_moe_resident_wave22.py','test_fa_resident_wave23.py','test_gdn_cpp_default_wave26.py','test_march_native_wave27.py','test_feature_reuse_wave29.py','test_ln_switch.py', 'test_deployment.py']:
+                 'test_compiled_schedule.py', 'test_act_table.py','test_fa_device.py','test_fa_offload.py','test_alignment_wave13.py','test_gdn_alignment_wave15.py','test_moe_alignment_wave17.py','test_expert_io_wave19.py','test_expert_pool_wave20.py','test_mtp_optimization_wave21.py','test_moe_resident_wave22.py','test_fa_resident_wave23.py','test_gdn_cpp_default_wave26.py','test_march_native_wave27.py','test_feature_reuse_wave29.py','test_moe_fast_wave32.py','test_ln_switch.py', 'test_deployment.py']:
         run(name[:-3], [sys.executable, '-I', str(ROOT / 'tests' / name)], 'unit')
     run('ticket_chronology', [sys.executable, '-I', str(ROOT / 'tools/verify_gdn_tickets.py'),
                               '--output', str(output / 'ticket_chronology.json')], 'unit')
